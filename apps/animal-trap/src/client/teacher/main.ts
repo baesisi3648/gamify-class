@@ -284,7 +284,8 @@ function controls(v: TeacherView, off: string): string {
   let main = '';
   if (v.phase === 'LOBBY') {
     const picked = v.teams.filter((team) => team.animalId !== null).length;
-    main = b('draw', `🎲 출발 자리 추첨 (${picked}/${v.teams.length})`, 'btn', off || picked < v.teams.length ? 'disabled' : '');
+    main = b('draw', `🎲 출발 자리 추첨 (${picked}/${v.teams.length})`, 'btn', off || picked < v.teams.length ? 'disabled' : '')
+      + (picked < v.teams.length ? b('drawAuto', `⏭ 미선택 ${v.teams.length - picked}팀 자동 배정 후 추첨`, 'btn ghost', off) : '');
   }
   if (v.phase === 'DRAWN') main = b('startSetup', '🪤 덫 설치 시작', 'btn', off);
   if (v.phase === 'TRAP_SETUP') main = b('closeSetup', '⏭ 설치 지금 마감', 'btn', off);
@@ -370,6 +371,7 @@ function bind(v: TeacherView) {
   const acc = document.getElementById('access') as HTMLDetailsElement | null; if (acc) acc.ontoggle = () => (accessOpen = acc.open);
   on('print', () => window.print());
   on('draw', () => void teacher({ type: 'draw' }));
+  on('drawAuto', () => { if (confirm('아직 동물을 고르지 않은 팀에 남은 동물을 무작위 배정하고 출발 자리도 추첨할까요? 이미 고른 팀의 동물은 유지됩니다.')) void teacher({ type: 'drawAuto' }); });
   on('startSetup', () => void teacher({ type: 'startSetup' }));
   on('closeSetup', () => void teacher({ type: 'closePhase', target: { phase: 'TRAP_SETUP' } }));
   on('startGame', () => void teacher({ type: 'startGame' }));

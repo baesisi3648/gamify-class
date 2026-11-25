@@ -23,7 +23,7 @@ function target(v: unknown): Target | null {
 export function parseTeacherCommand(raw: unknown): Command | AccessCommand | null {
   const c = o(raw); if (!c) return null;
   switch (c.type) {
-    case 'draw': case 'startSetup': case 'startGame': case 'pause': case 'resume': case 'finish': case 'review': case 'revealTraps': case 'showRanking':
+    case 'draw': case 'drawAuto': case 'startSetup': case 'startGame': case 'pause': case 'resume': case 'finish': case 'review': case 'revealTraps': case 'showRanking':
       return { type: c.type };
     case 'resetAnimal': return team(c.team) ? { type: 'resetAnimal', team: c.team } : null;
     case 'next': return roundNo(c.round) ? { type: 'next', round: c.round } : null;

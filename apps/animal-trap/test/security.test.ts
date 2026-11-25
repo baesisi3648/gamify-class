@@ -76,6 +76,7 @@ test('명령 검증: 모르는 종류·잘못된 타입·범위 밖은 거부', 
   assert.equal(parseTeamCommand({ type: 'move', round: '1', to: 3 }), null);
   assert.equal(parseTeamCommand({ type: 'answer', round: 1, choice: 5 }), null);
   assert.equal(parseTeamCommand({ type: 'draw' }), null, '팀은 교사 명령 불가');
+  assert.equal(parseTeamCommand({ type: 'drawAuto' }), null, '팀은 자동 배정 명령 불가');
   assert.equal(parseTeamCommand(null), null);
   assert.equal(parseTeacherCommand({ type: 'closePhase', target: { phase: 'RUNNING', step: 'ROUND_SUMMARY', round: 1 } }), null);
   assert.equal(parseTeacherCommand({ type: 'tick' }), null, '외부에서 tick 불가');

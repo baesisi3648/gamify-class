@@ -72,7 +72,11 @@ function renderControls(v: TvView) {
   root.hidden = false;
   const button = (label: string, cmd: Record<string, unknown>, danger = false) => ({ label, cmd, danger });
   const actions: ReturnType<typeof button>[] = [];
-  if (v.phase === 'LOBBY') actions.push(button(`🎲 출발 자리 추첨 (${v.teams.filter((team) => team.animalId !== null).length}/${v.teams.length})`, { type: 'draw' }));
+  if (v.phase === 'LOBBY') {
+    const picked = v.teams.filter((team) => team.animalId !== null).length;
+    actions.push(button(`🎲 출발 자리 추첨 (${picked}/${v.teams.length})`, { type: 'draw' }));
+    if (picked < v.teams.length) actions.push(button(`⏭ 미선택 ${v.teams.length - picked}팀 자동 배정 후 추첨`, { type: 'drawAuto' }));
+  }
   if (v.phase === 'DRAWN') actions.push(button('🪤 덫 설치 시작', { type: 'startSetup' }));
   if (v.phase === 'TRAP_SETUP') actions.push(button('⏭ 덫 설치 마감', { type: 'closePhase', target: { phase: 'TRAP_SETUP' } }));
   if (v.phase === 'READY') actions.push(button('🚀 게임 시작', { type: 'startGame' }));
@@ -95,6 +99,7 @@ function renderControls(v: TvView) {
     el.disabled = controlBusy || (action.cmd.type === 'draw' && v.teams.some((team) => team.animalId === null)) || (v.paused && !['resume', 'finish'].includes(String(action.cmd.type)));
     el.onclick = () => {
       if (action.danger && !confirm('게임을 지금 끝낼까요? 진행 중인 라운드는 취소됩니다.')) return;
+      if (action.cmd.type === 'drawAuto' && !confirm('아직 동물을 고르지 않은 팀에 남은 동물을 무작위 배정하고 출발 자리도 추첨할까요? 이미 고른 팀의 동물은 유지됩니다.')) return;
       void teacherCommand(action.cmd);
     };
     list.append(el);

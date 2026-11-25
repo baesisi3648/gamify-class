@@ -218,6 +218,27 @@ test('새 판은 팀명과 동물을 분리하고, 동물 선점이 끝난 뒤�
   assert.equal(new Set(state.zones!).size, count);
 });
 
+test('교사는 미선택 팀의 동물만 남은 종류에서 자동 배정하고 출발 자리를 추첨할 수 있다', () => {
+  const count = 4;
+  const roomCreds = { ...creds, pins: creds.pins.slice(0, count), pinGen: creds.pinGen.slice(0, count), controlToken: creds.controlToken.slice(0, count), controlGen: creds.controlGen.slice(0, count), pinFails: creds.pinFails.slice(0, count) };
+  const made = createRoom({ code: 'ABCD', title: '테스트', setName: '세트', teamNames: ['별빛', '햇살', '새싹', '바다'], config: { ...DEFAULT_CONFIG, teamCount: count }, seed: 13, creds: roomCreds }, bank, 100);
+  if ('error' in made) throw new Error(made.error);
+  let state = made.state;
+  const run = (actor: Actor, cmd: CommandIn) => { const out = handle(state, bank, actor, cmd, 100); state = out.state; return out.result; };
+  assert.ok(run(team(0), { type: 'claimAnimal', animal: 5 }).ok);
+  assert.ok(run(team(2), { type: 'claimAnimal', animal: 1 }).ok);
+  assert.deepEqual(run(T, { type: 'draw' }), { ok: false, error: 'ANIMALS_NOT_READY' });
+  assert.deepEqual(run(team(1), { type: 'drawAuto' }), { ok: false, error: 'FORBIDDEN' });
+  assert.ok(run(T, { type: 'drawAuto' }).ok);
+  assert.equal(state.phase, 'DRAWN');
+  assert.equal(state.animalByTeam![0], 5);
+  assert.equal(state.animalByTeam![2], 1);
+  assert.equal(new Set(state.animalByTeam).size, count);
+  assert.ok(state.animalByTeam!.every((animal) => animal !== null && animal >= 0 && animal < 8));
+  assert.equal(new Set(state.zones).size, count);
+  assert.deepEqual(run(T, { type: 'drawAuto' }), { ok: false, error: 'BAD_PHASE' });
+});
+
 /** 팀 0 이 1라운드에 덫을 밟도록 팀 1 의 덫 하나를 팀 0 출발 칸 옆으로 옮긴 판 */
 function simWithTrapForTeam0(config: Partial<RoomConfig> = {}) {
   const sim = new Sim(config);

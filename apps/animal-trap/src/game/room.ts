@@ -14,7 +14,7 @@ import type { Cell } from './board.ts';
 import { TEAMS, isCell } from './board.ts';
 import { elapsed, mainEndsAt, mainRemaining, newClock, pause, resume, setPhase, startMain, stopMain, type Clock } from './clock.ts';
 import { LEVELS, pickQuestion, type BankQuestion } from './questions.ts';
-import { makeRng } from './rng.ts';
+import { makeRng, shuffle } from './rng.ts';
 import { HIDDEN_DRAIN, placeHiddenSpots } from './hidden.ts';
 import { applyRecon, isBound, land, resolve, validMove } from './rules.ts';
 import { autoPlace, canPlace, drawZones, moveTrap, newGame, swapTraps, validPlacement } from './setup.ts';
@@ -80,7 +80,7 @@ export interface RoomState {
 
 export type Actor = { kind: 'teacher' } | { kind: 'team'; team: number } | { kind: 'system' };
 export type Command =
-  | { type: 'draw' } | { type: 'startSetup' } | { type: 'startGame' }
+  | { type: 'draw' } | { type: 'drawAuto' } | { type: 'startSetup' } | { type: 'startGame' }
   | { type: 'claimAnimal'; animal: number }
   | { type: 'resetAnimal'; team: number }
   /** 교사 진행 버튼은 '지금 보고 있는 라운드·단계'를 함께 보낸다. 그사이 마감으로 단계가 바뀌었으면 STALE */
@@ -267,10 +267,18 @@ function apply(c: Ctx, actor: Actor, cmd: Command): CmdResult {
 
   if (actor.kind === 'teacher') {
     switch (cmd.type) {
-      case 'draw': // 로비에서 한 번만 (다시 추첨을 허용하면 늦게 도착한 옛 요청이 재추첨할 수 있다)
+      case 'draw': case 'drawAuto': // 로비에서 한 번만 (다시 추첨을 허용하면 늦게 도착한 옛 요청이 재추첨할 수 있다)
         if (s.phase !== 'LOBBY') return fail('BAD_PHASE');
-        if (s.animalByTeam && s.animalByTeam.some((animal) => animal === null)) return fail('ANIMALS_NOT_READY');
-        { const rng = makeRng(s.rngState); s.zones = drawZones(rng, s.creds.pins.length); s.rngState = rng.state(); }
+        if (cmd.type === 'draw' && s.animalByTeam?.some((animal) => animal === null)) return fail('ANIMALS_NOT_READY');
+        { const rng = makeRng(s.rngState);
+          if (cmd.type === 'drawAuto') {
+            const selected = s.animalByTeam ?? Array.from({ length: s.creds.pins.length }, (_, i) => i);
+            const used = new Set(selected.filter((animal): animal is number => animal !== null));
+            const available = shuffle(rng, Array.from({ length: TEAMS }, (_, i) => i).filter((animal) => !used.has(animal)));
+            let next = 0;
+            s.animalByTeam = selected.map((animal) => animal === null ? available[next++] : animal);
+          }
+          s.zones = drawZones(rng, s.creds.pins.length); s.rngState = rng.state(); }
         s.phase = 'DRAWN'; return OK;
       case 'resetAnimal': {
         if (s.phase !== 'LOBBY') return fail('BAD_PHASE');
