@@ -222,7 +222,7 @@ function tickClock() {
 
 function boardModel(v: TeacherView): BoardModel {
   return { animals: v.teams.map((t) => ({ team: t.team, emoji: t.animal.emoji, pos: t.pos })), zones: v.teams.map((t) => t.zone),
-    trapMap: v.final ? v.final.traps : null, revealedSpots: v.revealedSpots, effects: moments.effects(performance.now()) };
+    trapMap: v.final ? v.final.traps : null, revealedSpots: v.revealedSpots, visibleSpots: v.visibleSpots, effects: moments.effects(performance.now()) };
 }
 
 const studentUrl = (team: number) => `${location.origin}/#${game.code}-${team}`;
@@ -305,6 +305,7 @@ function roundSummary(v: TeacherView): string {
   const parts = v.events.flatMap((e) => {
     if (e.type === 'quiz') return [`${name(e.team)} ${e.correct ? '정답' : e.timeout ? '시간초과' : '오답'}(${e.points > 0 ? '+' : ''}${e.points})`];
     if (e.type === 'oasis') return [`${name(e.team)} 오아시스 ${e.rank}등`];
+    if (e.type === 'spin') return [`${name(e.team)} 돌림판 ${e.points > 0 ? '+' : ''}${e.points}점`];
     if (e.type === 'zone') return [`${name(e.team)} 다른 출발 구역 +${e.points}`];
     if (e.type === 'zonePenalty') return [`${name(e.attacker)} 침입 → ${name(e.team)} ${e.points}`];
     if (e.type === 'effect') return [`${name(e.team)} ${{ return: '귀환', bind: '속박', confuse: '혼란' }[e.effect]}`];

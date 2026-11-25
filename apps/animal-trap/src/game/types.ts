@@ -46,6 +46,7 @@ export interface Committed {
   teams: TeamState[];
   traps: Trap[];
   oasisArrivals: number;   // 지금까지 오아시스에 도착한 팀 수
+  oasisNextRank?: number; // 공동 최초 도착 다음은 2위부터 시작
   /** 서버 전용 확정 문항 기록(복습·감사용). 어떤 학생·TV 뷰에도 그대로 내보내지 않는다 */
   quizLog: QuizRecord[];
   hiddenSpots?: HiddenSpot[]; // 예전 판에는 없음. 미발견 위치는 뷰에 내보내지 않는다
@@ -101,4 +102,5 @@ export type RoundEvent =
   | { type: 'quiz'; team: number; level: Level; n: number; correct: boolean; timeout: boolean; points: number }
   | { type: 'trapsRemoved'; cell: Cell; count: number }
   | { type: 'effect'; team: number; effect: 'return' | 'bind' | 'confuse' }
-  | { type: 'oasis'; team: number; rank: number; points: number };
+  | { type: 'oasis'; team: number; rank: number; points: number }
+  | { type: 'spin'; team: number; points: number };

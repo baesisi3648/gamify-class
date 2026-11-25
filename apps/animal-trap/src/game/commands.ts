@@ -47,6 +47,8 @@ export function parseTeamCommand(raw: unknown): Command | null {
     case 'swapScores': case 'drainScore': return team(c.target) ? { type: c.type, target: c.target } : null;
     case 'placeTrap': return isCell(c.to) ? { type: 'placeTrap', to: c.to } : null;
     case 'answer': return roundNo(c.round) && int(c.choice, 1, 4) ? { type: 'answer', round: c.round, choice: c.choice } : null;
+    case 'spin': return roundNo(c.round) ? { type: 'spin', round: c.round } : null;
+    case 'skipSpin': return roundNo(c.round) ? { type: 'skipSpin', round: c.round } : null;
     case 'recon': return isCell(c.topLeft) ? { type: 'recon', topLeft: c.topLeft } : null;
   }
   return null;

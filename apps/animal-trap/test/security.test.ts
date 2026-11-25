@@ -98,6 +98,7 @@ const PUBLIC = ['code', 'title', 'phase', 'step', 'round', 'stateVersion', 'serv
   'events[].cell', 'events[].count', 'events[].effect', 'events[].rank', 'events[].target', 'oasisArrivals', 'endReason',
   'pendingHighlights[]', 'pendingHighlights[].team', 'pendingHighlights[].cell', 'pendingHighlights[].kind',
   'revealedSpots[]', 'revealedSpots[].cell', 'revealedSpots[].effect',
+  'visibleSpots[]',
   'trapMap', 'trapMap[]', 'trapMap[].cell', 'trapMap[].owner', 'trapMap[].type', 'trapMap[].active',
   'reviewDisplay.mode', 'reviewDisplay.questionId', 'reviewQuestions[]', 'reviewQuestions[].id', 'reviewQuestions[].level', 'reviewQuestions[].text', 'reviewQuestions[].choices[]', 'reviewQuestions[].answer', 'reviewQuestions[].explanation'];
 const ALLOWED = {
@@ -109,7 +110,7 @@ const ALLOWED = {
     'final.cancelled[]', 'final.cancelled[].round', 'final.cancelled[].team', 'final.cancelled[].questionId']),
   team: new Set(['role', ...PUBLIC, 'me.team', 'me.controller', 'me.traps[]', 'me.traps[].id', 'me.traps[].cell', 'me.traps[].type', 'me.traps[].active', 'me.sensor', 'me.bonuses[]', 'me.boostAvailable',
     'me.reconAvailable', 'me.recon', 'me.recon.topLeft', 'me.recon.cells[]', 'me.recon.cells[].cell', 'me.recon.cells[].count', 'me.recon.cells[].live',
-    'me.visited[]', 'me.opponentZones[]', 'me.question', 'me.question.level', 'me.question.text', 'me.question.choices[]', 'me.answer', 'me.answer.choice', 'me.answer.correct'])
+    'me.visited[]', 'me.opponentZones[]', 'me.question', 'me.question.level', 'me.question.text', 'me.question.choices[]', 'me.answer', 'me.answer.choice', 'me.answer.correct', 'me.spinPoints', 'me.spinDeclined'])
 };
 
 /** 여러 단계의 상태를 만든다(설치·이동·문제·결과·종료·복습·공개) */
@@ -125,7 +126,7 @@ function stages(): RoomState[] {
       for (let t = 0; t < 8; t++) { const c = s.committed!; const to = neighbors(c.teams[t].pos).find((x) => c.traps.some((y) => y.active && y.cell === x)) ?? neighbors(c.teams[t].pos)[0]; const o = handle(s, bank, team(t), { type: 'move', round: c.round + 1, to }, 2000); s = o.state; }
       out.push(s);
     }
-    if (s.step === 'QUESTION_OPEN') { const q = s.pending!.landings.find((l) => l.questionId !== null)!; s = handle(s, bank, team(q.team), { type: 'answer', round: s.pending!.round, choice: 1 }, 2000).state; out.push(s); for (let t = 0; t < 8; t++) s = handle(s, bank, team(t), { type: 'answer', round: s.pending?.round ?? 0, choice: 2 }, 2000).state; }
+    if (s.step === 'QUESTION_OPEN') { const q = s.pending!.landings.find((l) => l.questionId !== null)!; s = handle(s, bank, team(q.team), { type: 'answer', round: s.pending!.round, choice: 1 }, 2000).state; out.push(s); for (let t = 0; t < 8 && s.step === 'QUESTION_OPEN'; t++) if (s.pending!.landings[t].questionId !== null) s = handle(s, bank, team(t), { type: 'answer', round: s.pending!.round, choice: 2 }, 2000).state; for (let t = 0; t < 8 && s.step === 'QUESTION_OPEN'; t++) if (s.pending!.landings[t].questionId === null) s = handle(s, bank, team(t), { type: 'skipSpin', round: s.pending!.round }, 2000).state; }
     if (s.step === 'ROUND_SUMMARY') { out.push(s); s = run(s, T, { type: 'next', round: s.committed!.round }); }
   }
   s.committed!.teams[0].reconAvailable = true;

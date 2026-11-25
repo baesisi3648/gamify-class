@@ -38,6 +38,7 @@ export interface BoardModel {
   reconPreview?: number | null;      // 3×3 좌상단
   trapMap?: { cell: number; owner: number; type: string; active: boolean }[] | null;
   revealedSpots?: { cell: number; effect: string }[];
+  visibleSpots?: number[];
   effects?: BoardEffect[];
   sensor?: { cell: number; value: number | null } | null;
   /** 보이는 범위 (확대 시). 없으면 전체 */
@@ -121,12 +122,14 @@ export function draw(canvas: HTMLCanvasElement, m: BoardModel, t = performance.n
     const [x, y] = xy(tr.cell); g.globalAlpha = tr.active ? 0.95 : 0.35;
     g.fillStyle = TEAM_COLORS[tr.owner]; g.beginPath(); g.arc(x + cs * 0.3, y + cs * 0.3, cs * 0.16, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
   }
-  // 발견된 히든 스팟만 표시한다. 미발견 위치는 서버 뷰에도 없다.
-  for (const spot of m.revealedSpots ?? []) if (visible(spot.cell)) {
-    const [x, y] = xy(spot.cell);
-    g.fillStyle = 'rgba(72,38,108,.52)'; g.beginPath(); g.roundRect(x + cs * .12, y + cs * .12, cs * .76, cs * .76, cs * .2); g.fill();
-    g.strokeStyle = '#fce688'; g.lineWidth = Math.max(1.5, cs * .055); g.stroke();
-    g.fillStyle = '#fff4bc'; g.font = `bold ${cs * .54}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('✦', x + cs / 2, y + cs / 2);
+  // 위치는 모두 공개하고, 밟기 전까지 보상의 종류는 숨긴다.
+  const claimed = new Set((m.revealedSpots ?? []).map((spot) => spot.cell));
+  for (const cell of m.visibleSpots ?? []) if (visible(cell)) {
+    const [x, y] = xy(cell), found = claimed.has(cell);
+    const alpha = found ? .45 : .48 + .42 * pulse;
+    g.fillStyle = `rgba(82,39,134,${alpha})`; g.beginPath(); g.roundRect(x + cs * .1, y + cs * .1, cs * .8, cs * .8, cs * .2); g.fill();
+    g.strokeStyle = found ? '#d1bfdc' : '#ffe890'; g.lineWidth = Math.max(1.5, cs * .06); g.stroke();
+    g.fillStyle = found ? '#ded3e5' : '#fff4bc'; g.font = `bold ${cs * .59}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(found ? '✓' : '✦', x + cs / 2, y + cs / 2);
   }
   // 자기 덫 (반짝임)
   for (const tr of m.myTraps ?? []) if (tr.active && visible(tr.cell)) {
@@ -166,7 +169,7 @@ export function draw(canvas: HTMLCanvasElement, m: BoardModel, t = performance.n
   }
   // 사건 발생 지점: 짧은 충격파와 파티클. 위치는 공개 사건으로 받은 칸만 사용한다.
   const effectColor: Record<MomentKind, string> = {
-    trap: '#ff574d', clear: '#9aff72', danger: '#ff473d', hidden: '#ffe26a', oasis: '#65f5e2', zone: '#ffcc69', bonus: '#c4a5ff'
+    trap: '#ff574d', clear: '#9aff72', danger: '#ff473d', hidden: '#ffe26a', oasis: '#65f5e2', zone: '#ffcc69', bonus: '#c4a5ff', spin: '#ffe18b'
   };
   for (const effect of m.effects ?? []) for (const cell of [effect.cell, effect.targetCell]) {
     if (cell === undefined || !visible(cell)) continue;

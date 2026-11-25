@@ -156,6 +156,7 @@ function eventText(v: TvView, e: PublicEvent): string | null {
   switch (e.type) {
     case 'quiz': return `<li><span>${a(e.team)} ${e.correct ? '🎉 정답! 덫 제거' : e.timeout ? '⏰ 시간 초과' : '😵 오답'}</span>${p(e.points)}</li>`;
     case 'oasis': return `<li><span>${a(e.team)} 🌴 오아시스 ${e.rank}등!</span>${p(e.points)}</li>`;
+    case 'spin': return `<li><span>${a(e.team)} 🎡 행운 돌림판!</span>${p(e.points)}</li>`;
     case 'zone': return `<li><span>${a(e.team)} 🏁 다른 출발 구역</span>${p(e.points)}</li>`;
     case 'zonePenalty': return `<li><span>${a(e.attacker)} 🚨 ${a(e.team)} 출발 구역 침입</span>${p(e.points)}</li>`;
     case 'effect': return `<li><span>${a(e.team)} ${{ return: '🌀 귀환!', bind: '⛓️ 속박!', confuse: '🌫️ 혼란!' }[e.effect]}</span><span></span></li>`;
@@ -235,7 +236,7 @@ function tickClock() {
 function boardModel(v: TvView): BoardModel {
   // 이번 라운드에 움직인 동물은 반짝임으로 강조
   const moved = new Set(v.phase === 'RUNNING' && v.step !== 'MOVE_OPEN' ? v.events.filter((e) => e.type === 'move').map((e) => (e as { team: number }).team) : []);
-  return { animals: v.teams.map((t) => ({ team: t.team, emoji: t.animal.emoji, pos: t.pos, highlight: moved.has(t.team) })), zones: v.teams.map((t) => t.zone), trapMap: v.trapMap, revealedSpots: v.revealedSpots, effects: moments.effects(performance.now()) };
+  return { animals: v.teams.map((t) => ({ team: t.team, emoji: t.animal.emoji, pos: t.pos, highlight: moved.has(t.team) })), zones: v.teams.map((t) => t.zone), trapMap: v.trapMap, revealedSpots: v.revealedSpots, visibleSpots: v.visibleSpots, effects: moments.effects(performance.now()) };
 }
 
 // ── 시작 ────────────────────────────────────────────────────

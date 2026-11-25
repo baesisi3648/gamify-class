@@ -1,4 +1,4 @@
-// 기획서 20절 필수 체크리스트 + DESIGN 1절 확정 변경 (+1, 30/20/15, 자동 배치) + 상태이상 라운드 집합
+// 기획서 20절 필수 체크리스트 + 최신 오아시스 점수와 상태이상 라운드 집합
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CELLS, OASIS, SPAWN_CELL, ZONES, cellOf, isNeighbor, movesToOasis, neighbors, zoneOf } from '../src/game/board.ts';
@@ -245,31 +245,31 @@ test('특수 덫 여러 개 + 오답: 가장 강한 1개만 (귀환 > 속박 > �
 // ── 오아시스·정찰·상대 출발 구역 ─────────────────────────────────
 function toOasis(g: Committed, team: number, from: number): Committed { return placeTeam(g, team, from); }
 
-test('오아시스 30/20/15 (확정 변경), 팀당 최초 1회, 재방문 없음', () => {
-  assert.deepEqual([1, 2, 3, 4].map(OASIS_POINTS), [30, 20, 15, 15]);
+test('오아시스 20/40/15, 팀당 최초 1회, 재방문 없음', () => {
+  assert.deepEqual([1, 2, 3, 4].map(OASIS_POINTS), [20, 40, 15, 15]);
   let g = toOasis(game(), 0, cellOf(6, 6));
   let r = step(g, only(0, OASIS[0]));
-  assert.equal(r.committed.teams[0].score, 30); assert.equal(r.committed.teams[0].oasisRank, 1);
+  assert.equal(r.committed.teams[0].score, 20); assert.equal(r.committed.teams[0].oasisRank, 1);
   g = step(r.committed, only(0, cellOf(6, 6))).committed;
   r = step(g, only(0, OASIS[0]));
-  assert.equal(r.committed.teams[0].score, 30, '재진입 추가 점수 없음');
+  assert.equal(r.committed.teams[0].score, 20, '재진입 추가 점수 없음');
 });
 
-test('A·C 동시 최초 도착 = 공동 1위 각 +30, 다음 B = 3위 +15', () => {
+test('A·C 동시 최초 도착 = 공동 1위 각 +20, 다음 B = 2위 +40', () => {
   let g = toOasis(toOasis(toOasis(game(), 0, cellOf(6, 6)), 2, cellOf(6, 9)), 1, cellOf(5, 5));
   let r = step(g, ZONES8.map((t) => (t === 0 ? OASIS[0] : t === 2 ? OASIS[1] : t === 1 ? cellOf(6, 6) : null)));
   assert.deepEqual([r.committed.teams[0].oasisRank, r.committed.teams[2].oasisRank], [1, 1]);
-  assert.deepEqual([r.committed.teams[0].score, r.committed.teams[2].score], [30, 30]);
+  assert.deepEqual([r.committed.teams[0].score, r.committed.teams[2].score], [20, 20]);
   r = step(r.committed, only(1, OASIS[0]));
-  assert.equal(r.committed.teams[1].oasisRank, 3); assert.equal(r.committed.teams[1].score, 1 + 15, '오는 길 안전 칸 +1 + 3위 15');
+  assert.equal(r.committed.teams[1].oasisRank, 2); assert.equal(r.committed.teams[1].score, 1 + 40, '오는 길 안전 칸 +1 + 2위 40');
 });
 
-test('A 단독 1위, 다음 라운드 B·C 공동 2위 각 +20, 그다음은 4위', () => {
+test('A 단독 1위, 다음 라운드 B·C 동시 도착은 각 +15, 그다음은 4위', () => {
   let g = toOasis(toOasis(toOasis(toOasis(game(), 0, cellOf(6, 6)), 1, cellOf(6, 9)), 2, cellOf(9, 6)), 3, cellOf(9, 9));
   g = step(g, only(0, OASIS[0])).committed;
   const r = step(g, ZONES8.map((t) => (t === 1 ? OASIS[1] : t === 2 ? OASIS[2] : null)));
-  assert.deepEqual([r.committed.teams[1].oasisRank, r.committed.teams[2].oasisRank], [2, 2]);
-  assert.deepEqual([r.committed.teams[1].score, r.committed.teams[2].score], [20, 20]);
+  assert.deepEqual([r.committed.teams[1].oasisRank, r.committed.teams[2].oasisRank], [3, 3]);
+  assert.deepEqual([r.committed.teams[1].score, r.committed.teams[2].score], [15, 15]);
   const r2 = step(r.committed, only(3, OASIS[3]));
   assert.equal(r2.committed.teams[3].oasisRank, 4); assert.equal(r2.committed.teams[3].score, 15);
 });
@@ -333,7 +333,7 @@ test('40점을 넘어도 규칙 엔진에는 종료 조건이 없다(종료는 �
   let g = toOasis(game(), 0, cellOf(6, 6));
   g.teams[0].score = 45;
   const r = step(g, only(0, OASIS[0]));
-  assert.equal(r.committed.teams[0].score, 75);
+  assert.equal(r.committed.teams[0].score, 65);
   assert.ok(!('finished' in r.committed));
 });
 

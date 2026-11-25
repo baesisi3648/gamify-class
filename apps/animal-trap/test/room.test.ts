@@ -1,9 +1,9 @@
 // 판 상태 머신 (DESIGN §5) — 가짜 시계로 단계 전이·시간 경계·일시정지·롤백·멱등·복원을 검증
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SPAWN_CELL, isOasis, neighbors, zoneOf } from '../src/game/board.ts';
+import { OASIS, SPAWN_CELL, ZONES, isOasis, neighbors, zoneOf } from '../src/game/board.ts';
 import { trapsPerTeam } from '../src/game/setup.ts';
-import { createRoom, handle, nextAlarm, DEFAULT_CONFIG, type Actor, type CommandIn, type RoomConfig, type RoomState } from '../src/game/room.ts';
+import { createRoom, handle, nextAlarm, wheelPoints, DEFAULT_CONFIG, type Actor, type CommandIn, type RoomConfig, type RoomState } from '../src/game/room.ts';
 import { mainRemaining, phaseRemaining } from '../src/game/clock.ts';
 import { teacherView } from '../src/game/views.ts';
 import type { BankQuestion } from '../src/game/questions.ts';
@@ -35,6 +35,7 @@ class Sim {
   r() { return this.s.committed!.round + 1; }
   qr() { return this.s.pending!.round; }
   next() { return this.ok(T, { type: 'next', round: this.s.committed!.round }); }
+  skipNoQuestion() { if (this.s.step === 'QUESTION_OPEN') for (const l of this.s.pending!.landings) if (l.questionId === null) this.ok(team(l.team), { type: 'skipSpin', round: this.s.pending!.round }); }
   /** 덫 없는 이웃 칸 하나 (오아시스 제외) */
   safeNeighbor(t: number) { const traps = this.s.committed!.traps; return neighbors(this.pos(t)).find((c) => !isOasis(c) && !traps.some((x) => x.active && x.cell === c))!; }
   trapNeighbor(t: number) { const traps = this.s.committed!.traps; return neighbors(this.pos(t)).find((c) => traps.some((x) => x.active && x.cell === c)); }
@@ -72,7 +73,7 @@ test('기존 8팀 판에 teamCount 설정이 없어도 계속 진행된다', () 
   assert.equal(sim.s.committed!.teams.length, 8);
 });
 
-test('히든 스팟은 12곳에 고르게 배치되고 출발 구역·오아시스·초기 덫을 피하며 발견 전에는 공개되지 않는다', () => {
+test('히든 스팟 12곳의 위치는 공개하고 효과는 발견 전까지 숨기며 보호 구역에서 한 칸 떨어진다', () => {
   const sim = new Sim({ teamCount: 4 }).start();
   const spots = sim.s.committed!.hiddenSpots!;
   assert.equal(spots.length, 12);
@@ -83,8 +84,44 @@ test('히든 스팟은 12곳에 고르게 배치되고 출발 구역·오아시�
     assert.equal(zoneOf(spot.cell), -1);
     assert.equal(isOasis(spot.cell), false);
     assert.equal(sim.s.committed!.traps.some((trap) => trap.cell === spot.cell), false);
+    for (const safe of [...ZONES.flat(), ...OASIS]) assert.ok(Math.max(Math.abs(Math.floor(spot.cell / 16) - Math.floor(safe / 16)), Math.abs(spot.cell % 16 - safe % 16)) > 1);
   }
   assert.deepEqual(teacherView(sim.s, bank, sim.now).revealedSpots, []);
+  assert.deepEqual(teacherView(sim.s, bank, sim.now).visibleSpots, spots.map((spot) => spot.cell));
+});
+
+test('히든 스팟은 4~8팀과 여러 시드에서 항상 12곳 배치된다', () => {
+  for (const teamCount of [4, 5, 6, 7, 8]) for (let seed = 1; seed <= 30; seed++) {
+    const sim = new Sim({ teamCount }, seed).start();
+    assert.equal(sim.s.committed!.hiddenSpots?.length, 12, `${teamCount}팀 seed ${seed}`);
+  }
+});
+
+test('행운 돌림판은 지정 확률 경계와 점수로 결정된다', () => {
+  assert.deepEqual([0, .99, 1, 10.99, 11, 50.99, 51, 80.99, 81, 90.99, 91, 99.99].map(wheelPoints),
+    [10, 10, 5, 5, 3, 3, 2, 2, 0, 0, -5, -5]);
+});
+
+test('문제 없는 팀만 돌림판을 한 번 돌리고, 점수는 라운드 정산 때 반영된다', () => {
+  const { sim, target } = simWithTrapForTeam0();
+  sim.s.committed!.hiddenSpots = [];
+  sim.moveAll((t) => t === 0 ? target : sim.safeNeighbor(t));
+  assert.equal(sim.s.step, 'QUESTION_OPEN');
+  assert.deepEqual(sim.do(team(0), { type: 'spin', round: 1 }).result, { ok: false, error: 'HAS_QUESTION' });
+  const before = sim.s.committed!.teams[1].score;
+  const result = sim.ok(team(1), { type: 'spin', round: 1 }).result;
+  assert.ok(result.ok);
+  const points = (result as { ok: true; data: { points: number } }).data.points;
+  assert.ok([10, 5, 3, 2, 0, -5].includes(points));
+  assert.equal(sim.s.committed!.teams[1].score, before);
+  assert.deepEqual(sim.do(team(1), { type: 'spin', round: 1 }).result, { ok: false, error: 'ALREADY_SPUN' });
+  for (let t = 2; t < 8; t++) sim.ok(team(t), { type: 'skipSpin', round: 1 });
+  assert.equal(sim.s.step, 'QUESTION_OPEN');
+  sim.ok(team(0), { type: 'answer', round: 1, choice: 1 });
+  assert.equal(sim.s.step, 'ROUND_SUMMARY');
+  assert.equal(sim.s.committed!.teams[1].score, before + 1 + points);
+  assert.ok(sim.s.lastEvents.some((event) => event.type === 'spin' && event.team === 1 && event.points === points));
+  assert.ok(!sim.s.lastEvents.some((event) => event.type === 'spin' && event.team === 2));
 });
 
 test('히든 스팟 보상은 도착 후 한 번만 받고 점수·덫·순간이동에 서버 규칙이 적용된다', () => {
@@ -244,13 +281,14 @@ test('이동 마감(D1): 미제출 팀은 제자리·판정 없음', () => {
   assert.ok(sim.s.lastEvents.some((e) => e.type === 'stay' && e.team === 3));
 });
 
-test('문제: 첫 답 불변·정오만 응답, 미응답 팀은 마감 때 오답, 전원 답하면 즉시 정산', () => {
+test('문제: 첫 답 불변·정오만 응답, 미응답 팀은 마감 때 오답, 돌림판 선택 후 즉시 정산', () => {
   const { sim, target } = simWithTrapForTeam0();
   sim.moveAll((t) => (t === 0 ? target : sim.safeNeighbor(t)));
   assert.equal(sim.s.step, 'QUESTION_OPEN');
   const r = sim.do(team(0), { type: 'answer', round: sim.qr(), choice: 2 });
   assert.deepEqual(r.result, { ok: true, data: { correct: false } });
-  // 전원(=팀0)이 답했으므로 바로 정산됨
+  assert.equal(sim.s.step, 'QUESTION_OPEN', '문제 없는 팀에게 돌림판 선택 시간이 남는다');
+  sim.skipNoQuestion();
   assert.equal(sim.s.step, 'ROUND_SUMMARY');
   assert.equal(sim.do(team(0), { type: 'answer', round: 1, choice: 1 }).result.ok, false, '다시 답할 수 없음');
   assert.equal(sim.s.committed!.quizLog[0].correct, false);
@@ -282,6 +320,7 @@ test('D13: 문제 단계 중 메인 만료 → 열린 문제는 마무리 후 �
   assert.equal(sim.s.finishAfterRound, true);
   assert.equal(nextAlarm(sim.s), sim.s.clock.phaseEndsAt, '만료 후에는 문제 마감만 예약(즉시 재발화 없음)');
   assert.equal(sim.do(team(0), { type: 'answer', round: sim.qr(), choice: 1 }).result.ok, true, '만료 후에도 이미 받은 문제는 답할 수 있음');
+  sim.skipNoQuestion();
   assert.deepEqual([sim.s.phase, sim.s.endReason], ['FINISHED', 'time']);
   assert.equal(sim.s.committed!.round, 1, '그 라운드는 정산됨');
 });
@@ -363,6 +402,7 @@ test('정찰은 종료 후에도 1회, 복습은 실제로 낸 문항만 공개'
   const { sim, target } = simWithTrapForTeam0();
   sim.moveAll((t) => (t === 0 ? target : sim.safeNeighbor(t)));
   sim.do(team(0), { type: 'answer', round: sim.qr(), choice: 1 });
+  sim.skipNoQuestion();
   sim.s.committed!.teams[0].reconAvailable = true;      // 마지막 라운드에 오아시스 도착한 상황
   sim.ok(T, { type: 'finish' });
   sim.ok(team(0), { type: 'recon', topLeft: 0 });
@@ -416,6 +456,7 @@ test('지난 라운드의 늦은 이동·답안은 다음 라운드에 적용되
   const r1 = sim.r();
   sim.moveAll((t) => (t === 0 ? target : sim.safeNeighbor(t)));
   sim.do(team(0), { type: 'answer', round: sim.qr(), choice: 2 });
+  sim.skipNoQuestion();
   sim.next();
   assert.deepEqual(sim.do(team(1), { type: 'move', round: r1, to: sim.safeNeighbor(1) }).result, { ok: false, error: 'STALE' });
 });
@@ -470,6 +511,7 @@ test('복습 화면 선택: 덫 지도·문항·순위를 교사가 고르고, �
   const { sim, target } = simWithTrapForTeam0();
   sim.moveAll((t) => (t === 0 ? target : sim.safeNeighbor(t)));
   sim.do(team(0), { type: 'answer', round: sim.qr(), choice: 1 });
+  sim.skipNoQuestion();
   sim.ok(T, { type: 'finish' });
   assert.equal(sim.s.review.display, 'ranking');
   sim.ok(T, { type: 'review' });

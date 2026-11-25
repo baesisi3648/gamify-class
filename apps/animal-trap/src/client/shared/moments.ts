@@ -1,7 +1,7 @@
-/** 공개 뷰에서만 만드는 일시적인 게임 연출. 숨은 덫·히든 스팟 위치를 추측해 싣지 않는다. */
+/** 공개 뷰에서만 만드는 일시적인 게임 연출. 숨은 덫이나 미발견 보상 종류를 싣지 않는다. */
 import type { PublicView } from '../../game/views.ts';
 
-export type MomentKind = 'trap' | 'clear' | 'danger' | 'hidden' | 'oasis' | 'zone' | 'bonus';
+export type MomentKind = 'trap' | 'clear' | 'danger' | 'hidden' | 'oasis' | 'zone' | 'bonus' | 'spin';
 export interface Moment {
   key: string;
   kind: MomentKind;
@@ -39,6 +39,7 @@ export function momentsForView(v: PublicView): Moment[] {
     const base = { key, cell, team };
     switch (event.type) {
       case 'hidden': return [{ ...base, kind: 'hidden' as const, icon: '✨', title: '히든 스팟 발견!', detail: `${name(v, team)} · ${bonusName(event.effect)}`, points: event.points || undefined }];
+      case 'spin': return [{ ...base, kind: 'spin' as const, icon: '🎡', title: '행운 돌림판!', detail: name(v, team), points: event.points }];
       case 'quiz': return [{ ...base, kind: event.correct ? 'clear' as const : 'danger' as const, icon: event.correct ? '💥' : '⚠️', title: event.correct ? '덫 해제!' : '덫 발동!', detail: `${name(v, team)} · ${event.correct ? '정답' : event.timeout ? '시간 초과' : '오답'}`, points: event.points }];
       case 'oasis': return [{ ...base, kind: 'oasis' as const, icon: '🌴', title: '오아시스 도착!', detail: `${name(v, team)} · ${event.rank}등`, points: event.points }];
       case 'zone': return [{ ...base, kind: 'zone' as const, icon: '🏁', title: '상대 출발 구역 침입!', detail: `${name(v, team)} · 구역 점령`, points: event.points }];

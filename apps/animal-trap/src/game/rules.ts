@@ -5,7 +5,7 @@
  *   resolve(committed, pending, ans) RESOLVE → 새 Committed + 이벤트 (점수·덫 제거·특수효과·오아시스 일괄)
  *   sensor / applyRecon / rankTeams / displayPositions
  *
- * ⚠️ 확정 규칙(사용자 2026-11-13): 안전 칸 최초 방문 +1, 오아시스 30/20/15.
+ * 안전 칸 최초 방문 +1, 오아시스 20/40/15.
  * ⚠️ land 는 Committed 를 바꾸지 않는다. Pending 을 버리면 그 라운드는 없던 일이 된다 (D5·D13).
  */
 import { colOf, isNeighbor, isOasis, neighbors, reconArea, rowOf, validReconTopLeft, zoneOf, isCell } from './board.ts';
@@ -17,7 +17,7 @@ import type { Committed, Landing, Level, Pending, Phase, ReconResult, RoundEvent
 export const SAFE_BONUS = 1;
 export const ZONE_BONUS = 10;
 export const ZONE_PENALTY = -5;
-export const OASIS_POINTS = (rank: number): number => (rank === 1 ? 30 : rank === 2 ? 20 : 15);
+export const OASIS_POINTS = (rank: number): number => (rank === 1 ? 20 : rank === 2 ? 40 : 15);
 export const correctPoints = (n: number): number => n + 2;
 export const wrongPoints = (n: number): number => -(n + 1);
 
@@ -87,7 +87,7 @@ export function displayPositions(committed: Committed, pending: Pending | null):
  * RESOLVE. correct[t] = true/false (문항이 배정된 팀만 본다. 없으면 = 시간 초과 = 오답).
  * 같은 Pending 으로 두 번 부르지 않게 하는 것은 호출자(DO)의 round.settled 몫.
  */
-export function resolve(committed: Committed, pending: Pending, correct: readonly (boolean | null | undefined)[]): { committed: Committed; events: RoundEvent[] } {
+export function resolve(committed: Committed, pending: Pending, correct: readonly (boolean | null | undefined)[], spins: readonly (number | null)[] = []): { committed: Committed; events: RoundEvent[] } {
   if (pending.round !== committed.round + 1) throw new Error('ROUND_MISMATCH');
   const next = clone(committed);
   const R = pending.round;
@@ -127,6 +127,13 @@ export function resolve(committed: Committed, pending: Pending, correct: readonl
     }
   }
 
+  for (const l of pending.landings) {
+    const points = spins[l.team];
+    if (l.questionId !== null || points === null || points === undefined) continue;
+    next.teams[l.team].score += points;
+    events.push({ type: 'spin', team: l.team, points });
+  }
+
   // 5. 덫 제거: 한 팀이라도 정답인 칸의 스냅샷 덫 집합을 한 번만
   for (const cell of removeCells) {
     const ids = pending.landings.find((l) => l.to === cell && l.questionId !== null && correct[l.team] === true)!.snapshot;
@@ -153,7 +160,8 @@ export function resolve(committed: Committed, pending: Pending, correct: readonl
   // 7. 오아시스: 이번 라운드 신규 도착 전원 공동 순위 (경쟁 순위)
   const arrivals = pending.landings.filter((l) => l.moved && l.oasisNew);
   if (arrivals.length) {
-    const rank = 1 + committed.oasisArrivals;
+    const nextRank = committed.oasisNextRank ?? (committed.oasisArrivals === 0 ? 1 : Math.max(0, ...committed.teams.map((team) => team.oasisRank ?? 0)) + 1);
+    const rank = committed.oasisArrivals === 0 ? 1 : nextRank + arrivals.length - 1;
     for (const l of arrivals) {
       const t = next.teams[l.team];
       t.oasisRound = R; t.oasisRank = rank; t.reconAvailable = true;
@@ -161,6 +169,7 @@ export function resolve(committed: Committed, pending: Pending, correct: readonl
       events.push({ type: 'oasis', team: l.team, rank, points: OASIS_POINTS(rank) });
     }
     next.oasisArrivals += arrivals.length;
+    next.oasisNextRank = committed.oasisArrivals === 0 ? 2 : nextRank + arrivals.length;
   }
 
   // 이동 보상은 다음 라운드 한 번만 유효하다. 움직이지 못했어도 그 라운드가 끝나면 만료한다.

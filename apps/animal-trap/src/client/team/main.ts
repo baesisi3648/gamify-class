@@ -136,7 +136,7 @@ function start(c: Creds) {
     <div class="chips" id="chips"></div>
     <div class="board-bar"><span class="muted" id="boardHint"></span><span class="pan" id="pan"></span><button class="zoom" id="zoom" hidden>🔍 확대</button></div>
     <div class="board-wrap"><canvas class="board" id="board" role="img" aria-label="게임판"></canvas></div>
-    <section id="panel" class="actions"></section>`;
+    <section id="panel" class="actions"></section><div id="wheelLayer"></div>`;
   canvas = $('#board') as HTMLCanvasElement;
   canvas.addEventListener('click', onBoardClick);
   $('#zoom').onclick = () => { ui.zoom = !ui.zoom; ui.focus = null; render(); };
@@ -215,7 +215,7 @@ function boardModel(v: TeamView): BoardModel {
   const m: BoardModel = {
     animals: v.teams.map((t) => ({ team: t.team, emoji: t.animal.emoji, pos: t.pos, highlight: t.team === v.me.team })),
     zones: v.teams.map((t) => t.zone), myTeam: v.me.team, myTraps: v.me.traps, selectedTrap: ui.selectedTrap,
-    visited: v.me.visited, recon: v.me.recon, trapMap: v.trapMap, revealedSpots: v.revealedSpots, effects: moments.effects(performance.now()),
+    visited: v.me.visited, recon: v.me.recon, trapMap: v.trapMap, revealedSpots: v.revealedSpots, visibleSpots: v.visibleSpots, effects: moments.effects(performance.now()),
     sensor: v.phase === 'RUNNING' && pos !== null ? { cell: pos, value: v.me.sensor } : null,
     view: zoomWindow(v)
   };
@@ -306,6 +306,7 @@ function eventLine(e: PublicEvent): string | null {
     case 'quiz': return `<li>${e.correct ? '🎉 정답! 덫을 모두 없앴어요' : e.timeout ? '⏰ 시간 초과(오답)' : '😵 오답 · 덫이 남았어요'}${pts(e.points)}</li>`;
     case 'effect': return `<li>${{ return: '🌀 귀환 덫! 출발 칸으로 돌아갔어요', bind: '⛓️ 속박 덫! 다음 2라운드 이동 불가', confuse: '🌫️ 혼란 덫! 다음 2라운드 센서가 숨겨져요' }[e.effect]}</li>`;
     case 'oasis': return `<li>🌴 오아시스 ${e.rank}등 도착! 정찰권을 얻었어요${pts(e.points)}</li>`;
+    case 'spin': return `<li>🎡 행운 돌림판 ${pts(e.points)}</li>`;
     case 'hidden': return `<li>✨ 히든 스팟 발견! ${hiddenName(e.effect)}${e.points ? pts(e.points) : ' 사용권 획득'}</li>`;
     case 'bonusUsed': return `<li>✨ ${hiddenName(e.effect)} 사용${e.target === undefined ? '' : ' → ' + esc(view?.teams[e.target]?.teamName ?? '')}${e.points ? pts(e.points) : ''}</li>`;
     case 'stay': return `<li>${e.reason === 'bound' ? '⛓️ 속박되어 제자리' : '⏳ 이동을 정하지 않아 제자리'}</li>`;
@@ -388,7 +389,9 @@ function panel(v: TeamView): string {
     }
     if (v.step === 'QUESTION_OPEN') {
       const q = v.me.question;
-      if (!q) return sensorCard(v) + `<div class="card"><h2>다른 팀이 문제를 푸는 중</h2><p class="muted" style="margin:0">우리 팀은 이번 라운드에 문제가 없어요.</p></div>`;
+      if (!q) return sensorCard(v) + `<div class="card"><h2>🎡 행운 돌림판</h2><p class="muted">우리 팀은 이번 라운드에 덫 문제가 없어요. 다른 팀이 문제를 푸는 동안 선택해서 한 번 돌릴 수 있어요.</p>
+        ${v.me.spinPoints !== null ? `<p class="wheel-result">결과: ${v.me.spinPoints > 0 ? '+' : ''}${v.me.spinPoints}점 · 라운드 종료 때 반영</p>` : v.me.spinDeclined ? '<p class="muted">이번 라운드는 돌리지 않기로 했어요.</p>' : `<div class="wheel-actions"><button class="btn" id="spin" ${disabledUnlessActive(v)}>돌림판 돌리기</button><button class="btn ghost" id="skipSpin" ${disabledUnlessActive(v)}>돌리지 않기</button></div>`}
+        <p class="muted wheel-odds">+10점 1% · +5점 10% · +3점 40% · +2점 30% · 0점 10% · −5점 9%</p></div>`;
       const a = v.me.answer;
       return `<div class="card quiz"><span class="lv ${esc(q.level)}">${esc(q.level)}</span><p class="q">${esc(q.text)}</p>
         <div class="choices" role="group" aria-label="보기">${q.choices.map((c, i) => {
@@ -422,6 +425,31 @@ function reconPanel(v: TeamView) {
     <button class="btn" id="reconGo" ${ui.reconTL === null || !canAct(v) ? 'disabled' : ''}>이 구역 정찰하기</button><button class="btn ghost" id="reconCancel">취소</button>`;
 }
 
+const WHEEL_CENTER: Record<number, number> = { 10: 1.8, 5: 21.6, 3: 111.6, 2: 237.6, 0: 309.6, [-5]: 343.8 };
+function showWheel() {
+  const layer = document.getElementById('wheelLayer'); if (!layer) return;
+  layer.innerHTML = `<div class="wheel-backdrop" role="dialog" aria-modal="true" aria-label="행운 돌림판"><div class="wheel-card">
+    <h2>🎡 행운 돌림판</h2><p id="wheelStatus" role="status">결과를 정하는 중…</p>
+    <div class="wheel-stage"><span class="wheel-pointer" aria-hidden="true">▼</span><div id="wheelDisc" class="wheel-disc wheel-wait" aria-hidden="true"></div><span class="wheel-hub" aria-hidden="true">✦</span></div>
+    <p class="wheel-odds">칸의 넓이가 실제 확률과 같아요.</p><button class="btn ghost" id="wheelClose" hidden>결과 확인</button></div></div>`;
+}
+function finishWheel(points: number) {
+  const disc = document.getElementById('wheelDisc') as HTMLElement | null;
+  const status = document.getElementById('wheelStatus');
+  if (!disc || !status) return;
+  disc.classList.remove('wheel-wait');
+  disc.style.setProperty('--wheel-turn', `${2160 + 360 - WHEEL_CENTER[points]}deg`);
+  disc.classList.add('wheel-stop');
+  status.textContent = '돌림판이 돌아가는 중…';
+  window.setTimeout(() => {
+    if (!status.isConnected) return;
+    status.textContent = `결과 ${points > 0 ? '+' : ''}${points}점! 라운드 결과에 반영됩니다.`;
+    const close = document.getElementById('wheelClose') as HTMLButtonElement;
+    close.hidden = false;
+    close.onclick = () => { document.getElementById('wheelLayer')!.innerHTML = ''; };
+  }, 3200);
+}
+
 function bindPanel(v: TeamView) {
   const on = (id: string, fn: () => void) => { const el = document.getElementById(id); if (el) el.onclick = fn; };
   document.querySelectorAll<HTMLButtonElement>('[data-animal]').forEach((button) => (button.onclick = async () => {
@@ -436,6 +464,15 @@ function bindPanel(v: TeamView) {
     await send({ type: 'trapConfirm' });
   });
   on('move', async () => { if (ui.pick === null || !view || !canMove(view)) return; const to = ui.pick; if (await send({ type: 'move', round: view.round, to })) ui.pick = null; render(); });
+  on('spin', async () => {
+    if (!view || !canAct(view) || view.step !== 'QUESTION_OPEN' || view.me.question) return;
+    const round = view.round;
+    showWheel();
+    const result = await send({ type: 'spin', round }) as { points?: number } | null;
+    if (!result || typeof result !== 'object' || typeof result.points !== 'number') { document.getElementById('wheelLayer')!.innerHTML = ''; return; }
+    finishWheel(result.points);
+  });
+  on('skipSpin', async () => { if (view) await send({ type: 'skipSpin', round: view.round }); });
   on('recon', () => { ui.reconMode = true; ui.reconTL = null; render(); });
   on('reconCancel', () => { ui.reconMode = false; render(); });
   on('reconGo', async () => { if (ui.reconTL === null || !view || !reconOpen(view)) return; if (await send({ type: 'recon', topLeft: ui.reconTL })) { ui.reconMode = false; toast('정찰 완료! 게임판에 상대 덫 위치가 표시돼요.'); } render(); });

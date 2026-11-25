@@ -64,6 +64,8 @@ export interface RoomState {
   moves: (Cell | null)[];
   teleportMoves?: boolean[];          // 기존 판에는 없음
   answers: (number | null)[];          // 문항별 첫 답(1~4), 이후 불변
+  spins?: (number | null)[]; // 문제 없는 팀의 이번 라운드 돌림판 결과
+  spinDeclined?: boolean[];
   clock: Clock;
   finishAfterRound: boolean;
   endReason: 'time' | 'manual' | null;
@@ -88,6 +90,8 @@ export type Command =
   | { type: 'trapMove'; trapId: number; to: Cell } | { type: 'trapSwap'; a: number; b: number } | { type: 'trapConfirm' }
   /** 이동·답안은 대상 라운드에 묶인다 — 지난 라운드의 늦은 재전송이 다음 라운드에 적용되지 않게 */
   | { type: 'move'; round: number; to: Cell } | { type: 'answer'; round: number; choice: number } | { type: 'recon'; topLeft: Cell }
+  | { type: 'spin'; round: number }
+  | { type: 'skipSpin'; round: number }
   | { type: 'teleport'; round: number; to: Cell }
   | { type: 'swapScores'; target: number } | { type: 'drainScore'; target: number } | { type: 'placeTrap'; to: Cell }
   | { type: 'tick' };
@@ -102,6 +106,9 @@ export interface HandleOut { state: RoomState; result: CmdResult; changed: boole
 const PROCESSED_KEEP = 64;
 const fail = (error: string): CmdResult => ({ ok: false, error });
 const OK: CmdResult = { ok: true };
+export function wheelPoints(roll: number): number {
+  return roll < 1 ? 10 : roll < 11 ? 5 : roll < 51 ? 3 : roll < 81 ? 2 : roll < 91 ? 0 : -5;
+}
 
 // ── 판 생성 ────────────────────────────────────────────────────
 export type CreateError = 'BAD_CONFIG' | 'BANK_EMPTY_LEVEL' | 'BANK_TOO_LARGE' | 'BANK_INVALID';
@@ -140,7 +147,7 @@ export function createRoom(input: { code: string; title: string; setName: string
     teamNames: teamNames.map((name) => name.trim()),
     animalByTeam: input.teamNames ? Array(count).fill(null) : Array.from({ length: count }, (_, i) => i),
     zones: null, setupTraps: null, confirmed: Array(count).fill(false), committed: null, pending: null,
-    moves: Array(count).fill(null), teleportMoves: Array(count).fill(false), answers: Array(count).fill(null), clock: newClock(input.config.durationMs),
+    moves: Array(count).fill(null), teleportMoves: Array(count).fill(false), answers: Array(count).fill(null), spins: Array(count).fill(null), spinDeclined: Array(count).fill(false), clock: newClock(input.config.durationMs),
     finishAfterRound: false, endReason: null, lastEvents: [], eventSeq: 0, cancelled: [], processed: {}, creds: input.creds,
     review: { revealed: [], trapsRevealed: false, display: 'ranking', focus: null }
   };
@@ -165,6 +172,8 @@ function openMove(c: Ctx) {
   c.s.moves = Array(c.s.creds.pins.length).fill(null);
   c.s.teleportMoves = Array(c.s.creds.pins.length).fill(false);
   c.s.answers = Array(c.s.creds.pins.length).fill(null);
+  c.s.spins = Array(c.s.creds.pins.length).fill(null);
+  c.s.spinDeclined = Array(c.s.creds.pins.length).fill(false);
   c.s.clock = setPhase(c.s.clock, c.now, c.s.config.moveMs);
   if (!movableTeams(c.s).length) lockMoves(c); // 전원 속박이면 기다릴 이유가 없다
 }
@@ -178,6 +187,8 @@ function finish(c: Ctx, reason: 'time' | 'manual') {
   s.moves = Array(s.creds.pins.length).fill(null);
   s.teleportMoves = Array(s.creds.pins.length).fill(false);
   s.answers = Array(s.creds.pins.length).fill(null);
+  s.spins = Array(s.creds.pins.length).fill(null);
+  s.spinDeclined = Array(s.creds.pins.length).fill(false);
   if (s.phase === 'RUNNING') s.clock = stopMain(s.clock, c.now);
   s.clock = setPhase({ ...s.clock, paused: false, phaseRemainingMs: null }, c.now, null);
   s.phase = 'FINISHED'; s.step = null; s.endReason = reason; s.finishAfterRound = false;
@@ -192,7 +203,7 @@ function resolveRound(c: Ctx) {
     if (choice === null) return null;                                   // 미응답 = 시간 초과 = 오답
     return c.bank.find((q) => q.id === l.questionId)?.answer === choice;
   });
-  const r = resolve(s.committed, s.pending, correct);
+  const r = resolve(s.committed, s.pending, correct, s.spins ?? []);
   s.committed = r.committed; s.pending = null; s.lastEvents = r.events; s.eventSeq++;
   c.events.push({ seq: s.eventSeq, round: r.committed.round, events: r.events });
   if (s.finishAfterRound || mainRemaining(s.clock, c.now) <= 0) { finish(c, 'time'); return; }
@@ -210,6 +221,12 @@ function lockMoves(c: Ctx) {
   s.answers = Array(s.creds.pins.length).fill(null);
   if (s.pending.landings.some((l) => l.questionId !== null)) { s.step = 'QUESTION_OPEN'; s.clock = setPhase(s.clock, c.now, s.config.quizMs); }
   else resolveRound(c);
+}
+
+function questionPhaseComplete(s: RoomState): boolean {
+  return !!s.pending && s.pending.landings.every((landing) => landing.questionId !== null
+    ? s.answers[landing.team] !== null
+    : ((s.spins?.[landing.team] !== null && s.spins?.[landing.team] !== undefined) || s.spinDeclined?.[landing.team] === true));
 }
 
 /** 지난 마감 적용. 메인 만료가 단계 마감보다 먼저 (D13). alarm 이 다시 불려도 이미 적용된 것은 무시 */
@@ -404,8 +421,31 @@ function apply(c: Ctx, actor: Actor, cmd: Command): CmdResult {
       if (!Number.isInteger(cmd.choice) || cmd.choice < 1 || cmd.choice > 4) return fail('BAD_CHOICE');
       s.answers[team] = cmd.choice;                                         // 첫 답 불변 저장 후 정오만 알려 준다
       const correct = c.bank.find((q) => q.id === l.questionId)?.answer === cmd.choice;
-      if (quizTeams(s).every((t) => s.answers[t] !== null)) resolveRound(c); // 전원 답 → 바로 정산
+      if (questionPhaseComplete(s)) resolveRound(c);
       return { ok: true, data: { correct } };
+    }
+    case 'spin': {
+      if (s.phase !== 'RUNNING' || s.step !== 'QUESTION_OPEN' || !s.pending) return fail('BAD_PHASE');
+      if (cmd.round !== s.pending.round) return fail('STALE');
+      if (s.pending.landings[team].questionId !== null) return fail('HAS_QUESTION');
+      const spins = (s.spins ??= Array(s.creds.pins.length).fill(null));
+      if (spins[team] !== null || s.spinDeclined?.[team]) return fail('ALREADY_SPUN');
+      const rng = makeRng(s.rngState);
+      const roll = rng() * 100;
+      s.rngState = rng.state();
+      const points = wheelPoints(roll);
+      spins[team] = points;
+      if (questionPhaseComplete(s)) resolveRound(c);
+      return { ok: true, data: { points } };
+    }
+    case 'skipSpin': {
+      if (s.phase !== 'RUNNING' || s.step !== 'QUESTION_OPEN' || !s.pending) return fail('BAD_PHASE');
+      if (cmd.round !== s.pending.round) return fail('STALE');
+      if (s.pending.landings[team].questionId !== null) return fail('HAS_QUESTION');
+      if (s.spins?.[team] !== null || s.spinDeclined?.[team]) return fail('ALREADY_SPUN');
+      (s.spinDeclined ??= Array(s.creds.pins.length).fill(false))[team] = true;
+      if (questionPhaseComplete(s)) resolveRound(c);
+      return OK;
     }
     case 'recon': {
       const inRound = s.phase === 'RUNNING' && (s.step === 'ROUND_SUMMARY' || s.step === 'MOVE_OPEN');

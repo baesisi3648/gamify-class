@@ -1,5 +1,5 @@
 /** 히든 스팟은 판마다 12곳. 4개 구역에 3곳씩 두고, 효과 6종을 2개씩 섞는다. */
-import { CELLS, colOf, isOasis, rowOf, zoneOf } from './board.ts';
+import { CELLS, OASIS, ZONES, colOf, rowOf } from './board.ts';
 import type { Cell } from './board.ts';
 import { shuffle } from './rng.ts';
 import type { Trap } from './types.ts';
@@ -14,7 +14,9 @@ export const HIDDEN_DRAIN = -10;
 
 export function placeHiddenSpots(rng: () => number, traps: readonly Trap[]): HiddenSpot[] {
   const blocked = new Set(traps.map((trap) => trap.cell));
-  const cells = [...Array(CELLS).keys()].filter((cell) => !isOasis(cell) && zoneOf(cell) === -1 && !blocked.has(cell));
+  const protectedCells = [...OASIS, ...ZONES.flat()];
+  const cells = [...Array(CELLS).keys()].filter((cell) => !blocked.has(cell) && protectedCells.every((safe) =>
+    Math.max(Math.abs(rowOf(cell) - rowOf(safe)), Math.abs(colOf(cell) - colOf(safe))) > 1));
   const spots: Cell[] = [];
   for (let quadrant = 0; quadrant < 4; quadrant++) {
     const candidates = cells.filter((cell) => (rowOf(cell) >= 8 ? 2 : 0) + (colOf(cell) >= 8 ? 1 : 0) === quadrant);
