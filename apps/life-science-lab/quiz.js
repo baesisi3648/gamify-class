@@ -1,10 +1,17 @@
 import { renderQuizPaper } from './quiz-paper.js';
-import {collectPromptParts,renderQuestionPrompt} from './quiz-rich.js';
+import {collectPromptParts,renderQuestionPrompt,renderChoiceContent,renderChoiceAnswer} from './quiz-rich.js';
 const heading='<div class="page-heading"><span class="eyebrow">RESEARCH QUIZ</span><h1>퀴즈</h1><p>탐구에서 배운 내용을 확인하세요.</p></div>';
 const qType={choice:'선택형',short:'단답형',ox:'O/X',essay:'서술형',match:'짝맞추기',order:'순서맞추기'};
 const kinds=Object.entries(qType).map(([id,label])=>'<option value="'+id+'">'+label+'</option>').join('');
 const shuffleSettings='<fieldset class="quiz-shuffle-settings"><legend>문항 표시 설정</legend><label><input type="checkbox" name="shuffleChoices"> 학생마다 선택형 보기 순서 섞기</label><label><input type="checkbox" name="shuffleQuestions"> 학생마다 문항 순서 섞기 <small>같은 유형끼리 묶고, 묶음 안의 문항만 섞습니다.</small></label></fieldset>';
 const promptEditor='<div class="quiz-prompt-toolbar"><button type="button" data-format="underline">U̲ 밑줄</button><button type="button" data-format="highlight">▰ 하이라이트</button><button type="button" data-insert-image>▧ 이미지</button><input type="file" data-image-file accept="image/png,image/jpeg,image/webp" hidden></div><div class="quiz-rich-editor" data-prompt-editor contenteditable="true" role="textbox" aria-label="질문 입력" aria-multiline="true" data-placeholder="질문 입력"></div><p class="hint">이미지는 파일을 선택하거나 이 칸에 붙여넣을 수 있습니다. 최대 4장, 각 5MB 이하.</p>';
+
+async function uploadQuizFile(file,pendingUploads){
+  if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024||!file.size)throw new Error('JPG, PNG, WebP 이미지(5MB 이하)를 선택하세요.');
+  const task=(async()=>{const response=await fetch('/api/lab/quiz-image',{method:'POST',headers:{'Content-Type':file.type},body:file});const data=await response.json();if(!response.ok)throw new Error(data.error||'이미지를 올리지 못했습니다.');return data.result.id;})();
+  pendingUploads.add(task);task.then(()=>pendingUploads.delete(task),()=>pendingUploads.delete(task));
+  return task;
+}
 
 function bindPromptEditor(card,message,pendingUploads){
   const editor=card.querySelector('[data-prompt-editor]'),fileInput=card.querySelector('[data-image-file]');
@@ -15,14 +22,11 @@ function bindPromptEditor(card,message,pendingUploads){
   card.querySelector('[data-insert-image]').onclick=()=>fileInput.click();
   async function insertImage(file){
     if(!file)return;
-    if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024||!file.size){message('JPG, PNG, WebP 이미지(5MB 이하)를 선택하세요.');return;}
     if(editor.querySelectorAll('[data-quiz-image-id]').length>=4){message('한 문제에 이미지는 최대 4장까지 넣을 수 있습니다.');return;}
     const selection=window.getSelection();
     const range=selection?.rangeCount&&editor.contains(selection.anchorNode)?selection.getRangeAt(0).cloneRange():null;
-    const task=(async()=>{const response=await fetch('/api/lab/quiz-image',{method:'POST',headers:{'Content-Type':file.type},body:file});const data=await response.json();if(!response.ok)throw new Error(data.error||'이미지를 올리지 못했습니다.');return data.result.id;})();
-    pendingUploads.add(task);task.then(()=>pendingUploads.delete(task),()=>pendingUploads.delete(task));
     try{
-      const id=await task;
+      const id=await uploadQuizFile(file,pendingUploads);
       const image=document.createElement('img');image.src='/api/lab/quiz-image/'+id;image.dataset.quizImageId=id;image.alt='문제 이미지';image.className='quiz-prompt-image';
       if(range&&editor.isConnected){range.collapse(false);range.insertNode(image);}else editor.append(image);
       card.dataset.uploadError='';message('문제 이미지를 추가했습니다.');
@@ -36,8 +40,35 @@ function bindPromptEditor(card,message,pendingUploads){
     else document.execCommand('insertText',false,event.clipboardData.getData('text/plain'));
   };
 }
+function bindChoiceOptionImages(card,message,pendingUploads){
+  async function insertImage(row,file){
+    try{
+      const id=await uploadQuizFile(file,pendingUploads);
+      if(!row.isConnected)return;
+      const preview=row.querySelector('[data-option-image-preview]');
+      const image=document.createElement('img');image.src='/api/lab/quiz-image/'+id;image.dataset.quizImageId=id;image.alt='보기 이미지';image.className='quiz-choice-image';
+      const remove=document.createElement('button');remove.type='button';remove.dataset.removeOptionImage='';remove.textContent='이미지 삭제';
+      preview.replaceChildren(image,remove);card.dataset.uploadError='';message('보기 이미지를 추가했습니다.');
+    }catch(error){card.dataset.uploadError=error.message;message(error.message);}
+  }
+  card.addEventListener('click',(event)=>{
+    const button=event.target.closest('[data-add-option-image]');
+    if(button){button.closest('.quiz-option-row').querySelector('[data-option-image-file]').click();return;}
+    const remove=event.target.closest('[data-remove-option-image]');
+    if(remove)remove.closest('[data-option-image-preview]').replaceChildren();
+  });
+  card.addEventListener('change',(event)=>{
+    if(!event.target.matches('[data-option-image-file]'))return;
+    const input=event.target,file=input.files?.[0];input.value='';if(file)insertImage(input.closest('.quiz-option-row'),file);
+  });
+  card.addEventListener('paste',(event)=>{
+    if(!event.target.matches('.quiz-option-input')||card.querySelector('[name=type]').value!=='choice')return;
+    const image=[...event.clipboardData.items].find((item)=>item.kind==='file'&&item.type.startsWith('image/'));
+    if(image){event.preventDefault();insertImage(event.target.closest('.quiz-option-row'),image.getAsFile());}
+  });
+}
 function editorFields(type) {
-  if(type==='choice')return '<div class="quiz-options" data-options></div><button type="button" data-add-option>보기 추가</button><p class="hint">정답 보기를 선택하세요.</p>';
+  if(type==='choice')return '<div class="quiz-options" data-options></div><button type="button" data-add-option>보기 추가</button><p class="hint">보기마다 글이나 이미지를 넣을 수 있습니다. 보기 입력 칸에 이미지를 붙여넣거나 이미지 버튼을 누르세요. 정답 보기도 선택하세요.</p>';
   if(type==='short')return '<div class="quiz-options" data-options></div><button type="button" data-add-option>유사 정답 추가</button><label class="quiz-inline"><input type="checkbox" name="strict"> 띄어쓰기까지 맞아야 정답</label>';
   if(type==='ox')return '<div class="quiz-ox"><label><input type="radio" name="ox-answer" value="O" checked> O</label><label><input type="radio" name="ox-answer" value="X"> X</label></div>';
   if(type==='essay')return '<label>교사 채점 기준<textarea name="rubric" maxlength="3000" placeholder="핵심 개념과 배점 기준을 적어 주세요" required></textarea></label>';
@@ -48,10 +79,10 @@ function addOption(card) {
   const type=card.querySelector('[name=type]').value, holder=card.querySelector('[data-options]');if(!holder)return;
   const n=holder.children.length, row=document.createElement('div');row.className='quiz-option-row';
   row.innerHTML=(type==='choice'?'<span class="quiz-drag-handle" draggable="true" title="끌어서 보기 순서 변경" aria-label="보기 순서 끌어서 변경">⋮⋮</span><label class="quiz-correct"><input type="radio" name="correct-'+card.dataset.card+'" value="'+n+'" '+(!n?'checked':'')+' aria-label="'+(n+1)+'번 정답"></label>':type==='match'?'<span class="quiz-index">'+(n+1)+'</span>':'<span class="quiz-index">'+(n+1)+'</span>')+
-    '<input class="quiz-option-input" maxlength="300" placeholder="'+(type==='match'?'기준':type==='order'?'단계':type==='short'?'허용 답안':'보기')+'" aria-label="'+(n+1)+'번 '+(type==='match'?'기준':'보기')+'" required>'+
+    '<input class="quiz-option-input" maxlength="300" placeholder="'+(type==='match'?'기준':type==='order'?'단계':type==='short'?'허용 답안':'보기 글 (이미지만 넣어도 됩니다)')+'" aria-label="'+(n+1)+'번 '+(type==='match'?'기준':'보기')+'"'+(type==='choice'?'':' required')+'>'+
     (type==='match'?'<span>→</span><input class="quiz-pair-input" maxlength="300" placeholder="짝" aria-label="'+(n+1)+'번 짝" required>':'')+
-    (type==='choice'?'<button type="button" data-move-option="up" aria-label="보기 위로 이동">↑</button><button type="button" data-move-option="down" aria-label="보기 아래로 이동">↓</button>':'')+
-    '<button type="button" data-remove-option aria-label="보기 삭제">×</button>';
+    (type==='choice'?'<button type="button" data-add-option-image aria-label="'+(n+1)+'번 보기 이미지 추가">이미지</button><input type="file" data-option-image-file accept="image/png,image/jpeg,image/webp" hidden><button type="button" data-move-option="up" aria-label="보기 위로 이동">↑</button><button type="button" data-move-option="down" aria-label="보기 아래로 이동">↓</button>':'')+
+    '<button type="button" data-remove-option aria-label="보기 삭제">×</button>'+(type==='choice'?'<div class="quiz-option-image-preview" data-option-image-preview></div>':'');
   holder.append(row);
 }
 function renumberOptions(card) {
@@ -80,7 +111,7 @@ function collect(card) {
   const type=card.querySelector('[name=type]').value;
   const row={type,promptParts:collectPromptParts(card.querySelector('[data-prompt-editor]')),points:card.querySelector('[name=points]').value,hint:card.querySelector('[name=hint]').value};
   const options=[...card.querySelectorAll('.quiz-option-input')].map((el)=>el.value);
-  if(type==='choice'){row.choices=options;row.correct=Number(card.querySelector('.quiz-correct input:checked')?.value||0);}
+  if(type==='choice'){row.choices=options;row.choiceImages=[...card.querySelectorAll('.quiz-option-row')].map((option)=>option.querySelector('[data-option-image-preview] img')?.dataset.quizImageId||'');row.correct=Number(card.querySelector('.quiz-correct input:checked')?.value||0);}
   if(type==='short'){row.accepted=options.join('\n');row.strict=card.querySelector('[name=strict]').checked;}
   if(type==='ox')row.accepted=card.querySelector('[name=ox-answer]:checked')?.value||'O';
   if(type==='essay')row.rubric=card.querySelector('[name=rubric]').value;
@@ -90,7 +121,7 @@ function collect(card) {
 }
 function answerControls(q,esc) {
   if(q.type==='ox')return '<div class="quiz-ox">'+['O','X'].map((v)=>'<label><input type="radio" name="'+esc(q.id)+'" value="'+v+'"> '+v+'</label>').join('')+'</div>';
-  if(q.type==='choice')return '<div class="quiz-student-options">'+q.choices.map((v,i)=>'<label><input type="radio" name="'+esc(q.id)+'" value="'+(q.choiceOrder?.[i]??i)+'"> '+esc(v)+'</label>').join('')+'</div>';
+  if(q.type==='choice')return '<div class="quiz-student-options">'+q.choices.map((_,i)=>'<label><input type="radio" name="'+esc(q.id)+'" value="'+(q.choiceOrder?.[i]??i)+'" aria-label="'+(i+1)+'번 보기"> '+renderChoiceContent(q,i)+'</label>').join('')+'</div>';
   if(q.type==='match')return '<div class="quiz-student-options">'+q.pairs.map((v,i)=>'<label>'+esc(v)+' <select data-answer-index="'+i+'"><option value="">짝 선택</option>'+q.options.map((item)=>'<option value="'+esc(item)+'">'+esc(item)+'</option>').join('')+'</select></label>').join('')+'</div>';
   if(q.type==='order')return '<div class="quiz-student-options">'+q.options.map((_,i)=>'<label>'+ (i+1)+'번째 <select data-answer-index="'+i+'"><option value="">순서 선택</option>'+q.options.map((item)=>'<option value="'+esc(item)+'">'+esc(item)+'</option>').join('')+'</select></label>').join('')+'</div>';
   return q.type==='short'?'<input name="'+esc(q.id)+'" data-student-answer maxlength="4000" autocomplete="off" placeholder="정답 입력">':'<textarea name="'+esc(q.id)+'" data-student-answer maxlength="4000" rows="6" placeholder="직접 작성하세요"></textarea>';
@@ -108,13 +139,13 @@ export async function renderQuiz({main,api,user,esc,mode='full'}) {
     if(user.role==='teacher' && mode!=='results'){
       const holder=main.querySelector('#quiz-questions');
       const renumber=()=>[...holder.children].forEach((card,i)=>card.querySelector('.quiz-editor-head strong').textContent='문제 '+(i+1));
-      const append=(type)=>{const card=questionCard(holder.children.length+1,type);holder.append(card);bindPromptEditor(card,message,pendingUploads);};
+      const append=(type)=>{const card=questionCard(holder.children.length+1,type);holder.append(card);bindPromptEditor(card,message,pendingUploads);bindChoiceOptionImages(card,message,pendingUploads);};
       main.querySelectorAll('[data-add-kind]').forEach((button)=>button.onclick=()=>append(button.dataset.addKind));append('choice');
       holder.onclick=(e)=>{const card=e.target.closest('.quiz-editor-card');if(!card)return;
         if(e.target.closest('[data-add-option]'))addOption(card);
         if(e.target.closest('[data-remove-option]')){const row=e.target.closest('.quiz-option-row'),wasCorrect=row.querySelector('.quiz-correct input')?.checked;row.remove();renumberOptions(card);if(wasCorrect)card.querySelector('.quiz-correct input')?.click();}if(e.target.closest('[data-move-option]')){const row=e.target.closest('.quiz-option-row'),direction=e.target.closest('[data-move-option]').dataset.moveOption,target=direction==='up'?row.previousElementSibling:row.nextElementSibling;if(target){if(direction==='up')target.before(row);else target.after(row);renumberOptions(card);}}
         if(e.target.closest('[data-remove-card]')){card.remove();renumber();}
-        if(e.target.closest('[data-duplicate]')){const clone=questionCard(holder.children.length+1,card.querySelector('[name=type]').value);const original=collect(card);clone.querySelector('[data-prompt-editor]').innerHTML=card.querySelector('[data-prompt-editor]').innerHTML;clone.querySelector('[name=points]').value=original.points;clone.querySelector('[name=hint]').value=original.hint;while(clone.querySelectorAll('.quiz-option-input').length<card.querySelectorAll('.quiz-option-input').length)addOption(clone);clone.querySelectorAll('.quiz-option-input').forEach((input,i)=>input.value=card.querySelectorAll('.quiz-option-input')[i]?.value||'');clone.querySelectorAll('.quiz-pair-input').forEach((input,i)=>input.value=card.querySelectorAll('.quiz-pair-input')[i]?.value||'');if(original.type==='choice')clone.querySelectorAll('.quiz-correct input')[original.correct].checked=true;if(original.type==='short')clone.querySelector('[name=strict]').checked=original.strict;if(original.type==='essay')clone.querySelector('[name=rubric]').value=original.rubric;if(original.type==='ox')clone.querySelector('[name=ox-answer][value="'+original.accepted+'"]').checked=true;holder.append(clone);bindPromptEditor(clone,message,pendingUploads);}
+        if(e.target.closest('[data-duplicate]')){const clone=questionCard(holder.children.length+1,card.querySelector('[name=type]').value);const original=collect(card);clone.querySelector('[data-prompt-editor]').innerHTML=card.querySelector('[data-prompt-editor]').innerHTML;clone.querySelector('[name=points]').value=original.points;clone.querySelector('[name=hint]').value=original.hint;while(clone.querySelectorAll('.quiz-option-input').length<card.querySelectorAll('.quiz-option-input').length)addOption(clone);clone.querySelectorAll('.quiz-option-input').forEach((input,i)=>input.value=card.querySelectorAll('.quiz-option-input')[i]?.value||'');clone.querySelectorAll('.quiz-pair-input').forEach((input,i)=>input.value=card.querySelectorAll('.quiz-pair-input')[i]?.value||'');if(original.type==='choice'){clone.querySelectorAll('[data-option-image-preview]').forEach((preview,i)=>preview.innerHTML=card.querySelectorAll('[data-option-image-preview]')[i]?.innerHTML||'');clone.querySelectorAll('.quiz-correct input')[original.correct].checked=true;}if(original.type==='short')clone.querySelector('[name=strict]').checked=original.strict;if(original.type==='essay')clone.querySelector('[name=rubric]').value=original.rubric;if(original.type==='ox')clone.querySelector('[name=ox-answer][value="'+original.accepted+'"]').checked=true;holder.append(clone);bindPromptEditor(clone,message,pendingUploads);bindChoiceOptionImages(clone,message,pendingUploads);}
       };
       main.querySelector('#quiz-create').onsubmit=async(e)=>{e.preventDefault();const button=e.submitter;button.disabled=true;try{
         await Promise.all([...pendingUploads]);if(holder.querySelector('[data-upload-error]:not([data-upload-error=""])'))throw new Error('문제 이미지 업로드 실패를 확인하세요.');const rows=[...holder.children].map(collect);
@@ -182,7 +213,7 @@ export async function renderQuiz({main,api,user,esc,mode='full'}) {
     });
     main.querySelectorAll('[data-grade]').forEach((button)=>button.onclick=()=>{
       const a=results.attempts.find((row)=>row.id===button.dataset.grade);
-      detail.innerHTML='<section class="panel"><h2>'+esc(a.student)+' 답안 채점</h2><form id="quiz-grade" class="stack">'+qs.map((q,i)=>'<fieldset class="quiz-question"><legend>'+(i+1)+'. '+renderQuestionPrompt(q)+' <small>'+q.points+'점</small></legend><p class="quiz-answer-text">'+esc(a.answers?.[q.id]||'(미작성)')+'</p><p class="hint">'+(q.type==='essay'?'채점 기준: '+esc(q.rubric):q.type==='choice'?'정답: '+esc(q.choices[q.correct]):q.type==='match'?'정답 짝: '+esc(q.pairs.map((v)=>v.left+' → '+v.right).join(', ')):q.type==='order'?'정답 순서: '+esc(q.items.join(' → ')):'허용 답안: '+esc(q.accepted.join(', ')))+'</p><label>점수<input type="number" data-score="'+esc(q.id)+'" min="0" max="'+q.points+'" value="'+(a.grading?.[q.id]?.score??0)+'" required></label><label>피드백<textarea data-feedback="'+esc(q.id)+'" maxlength="2000">'+esc(a.grading?.[q.id]?.feedback||'')+'</textarea></label></fieldset>').join('')+'<button class="primary"'+(a.status==='draft'?' disabled':'')+'>교사 최종 점수 확정</button></form></section>';
+      detail.innerHTML='<section class="panel"><h2>'+esc(a.student)+' 답안 채점</h2><form id="quiz-grade" class="stack">'+qs.map((q,i)=>'<fieldset class="quiz-question"><legend>'+(i+1)+'. '+renderQuestionPrompt(q)+' <small>'+q.points+'점</small></legend><p class="quiz-answer-text">'+(q.type==='choice'?renderChoiceAnswer(q,a.answers?.[q.id]):esc(a.answers?.[q.id]||'(미작성)'))+'</p><p class="hint">'+(q.type==='essay'?'채점 기준: '+esc(q.rubric):q.type==='choice'?'정답: '+renderChoiceAnswer(q,String(q.correct)):q.type==='match'?'정답 짝: '+esc(q.pairs.map((v)=>v.left+' → '+v.right).join(', ')):q.type==='order'?'정답 순서: '+esc(q.items.join(' → ')):'허용 답안: '+esc(q.accepted.join(', ')))+'</p><label>점수<input type="number" data-score="'+esc(q.id)+'" min="0" max="'+q.points+'" value="'+(a.grading?.[q.id]?.score??0)+'" required></label><label>피드백<textarea data-feedback="'+esc(q.id)+'" maxlength="2000">'+esc(a.grading?.[q.id]?.feedback||'')+'</textarea></label></fieldset>').join('')+'<button class="primary"'+(a.status==='draft'?' disabled':'')+'>교사 최종 점수 확정</button></form></section>';
       detail.scrollIntoView({behavior:'smooth'});
       detail.querySelector('form').onsubmit=async(e)=>{e.preventDefault();const scores={},feedback={};detail.querySelectorAll('[data-score]').forEach((el)=>scores[el.dataset.score]=Number(el.value));detail.querySelectorAll('[data-feedback]').forEach((el)=>feedback[el.dataset.feedback]=el.value);try{await api('quiz.grade',{id:a.id,version:a.version,scores,feedback});await showResults(id);message('최종 점수를 저장했습니다.');}catch(err){message(err.message);}};
     });

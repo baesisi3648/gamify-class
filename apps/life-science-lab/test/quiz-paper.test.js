@@ -12,7 +12,7 @@ test('teacher paper shows every answer and confirmed grading without raw choice 
   const html=renderQuizPaper(quiz,attempt);
   assert.match(html,/홍길동/);
   assert.match(html,/18 \/ 20점/);
-  assert.match(html,/1\. 단백질/);
+  assert.match(html,/1번.*단백질/);
   assert.match(html,/핵 → DNA/);
   assert.match(html,/효소는 촉매다\./);
   assert.match(html,/교사 피드백/);

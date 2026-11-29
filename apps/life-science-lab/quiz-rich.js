@@ -1,6 +1,22 @@
 const escapeHtml=(value)=>String(value??'').replace(/[&<>"']/g,(char)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const imageIdPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+export function renderQuizImage(id,alt='보기 이미지') {
+  return typeof id==='string'&&imageIdPattern.test(id)?`<img class="quiz-choice-image" src="/api/lab/quiz-image/${id}" alt="${escapeHtml(alt)}" loading="lazy">`:'';
+}
+
+export function renderChoiceContent(question,index) {
+  const label=question.choices?.[index]||'';
+  return `${label?`<span>${escapeHtml(label)}</span>`:''}${renderQuizImage(question.choiceImages?.[index],`${index+1}번 보기 이미지`)}`;
+}
+
+export function renderChoiceAnswer(question,raw) {
+  if(raw==null||raw==='')return '미작성';
+  const index=Number(raw);
+  if(!Number.isInteger(index)||index<0||index>=question.choices?.length)return escapeHtml(raw);
+  return `<strong>${index+1}번</strong> ${renderChoiceContent(question,index)}`;
+}
+
 export function renderQuestionPrompt(question) {
   if(!Array.isArray(question.promptParts))return escapeHtml(question.prompt);
   return question.promptParts.map((part)=>{

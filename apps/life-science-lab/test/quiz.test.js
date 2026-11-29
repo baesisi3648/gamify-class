@@ -126,3 +126,21 @@ test('이미지·밑줄·하이라이트 문항을 저장하고 학생에게 안
   assert.equal(view.quiz.questions[0].accepted,undefined);
   await assert.rejects(call('quiz.create',{title:'위험한 그림',questions:[{...question,promptParts:[{image:'javascript:alert(1)'}]}]}),{status:400});
 });
+
+test('이미지만 있는 선택형 보기도 섞기·채점에서 원래 정답과 연결된다',async()=>{
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const student={id:'choice-image-student',groupId:'legacy',authVersion:1,active:true,name:'보기학생'};
+  LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
+  const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
+  const call=(action,p={},actor=teacher)=>handleQuiz(action,p,actor,env);
+  const image='11111111-2222-4333-8444-555555555555';
+  const question={id:'picture',type:'choice',prompt:'맞는 그림은?',points:3,choices:['','텍스트 보기'],choiceImages:[image,''],correct:0};
+  await assert.rejects(call('quiz.create',{title:'빈 보기',questions:[{...question,choiceImages:['','']}]}),{status:400});
+  const {id}=await call('quiz.create',{title:'그림 보기',shuffleChoices:true,questions:[question]});
+  await call('quiz.status',{id,status:'open'});
+  const view=await call('quiz.attempt',{quizId:id},pupil);
+  const displayed=view.quiz.questions[0];
+  assert.equal(displayed.choiceImages[displayed.choiceOrder.indexOf(0)],image);
+  await call('quiz.submit',{quizId:id,version:view.attempt.version,answers:{picture:'0'}},pupil);
+  assert.equal((await call('quiz.results',{id})).attempts[0].grading.picture.score,3);
+});

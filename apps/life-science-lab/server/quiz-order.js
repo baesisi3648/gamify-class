@@ -26,6 +26,6 @@ export function studentQuestionOrder(questions,{shuffleQuestions=false,shuffleCh
   return ordered.map((question)=>{
     if(!shuffleChoices || question.type!=='choice')return question;
     const choiceOrder=shuffled(question.choices.map((_,index)=>index),attemptId+':choices:'+question.id);
-    return {...question,choices:choiceOrder.map((index)=>question.choices[index]),choiceOrder};
+    return {...question,choices:choiceOrder.map((index)=>question.choices[index]),choiceImages:choiceOrder.map((index)=>question.choiceImages?.[index]||''),choiceOrder};
   });
 }

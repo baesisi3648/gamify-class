@@ -6,7 +6,7 @@ const imageIdPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const quizRow = (row, teacher = false, attemptId = '') => row && ({ id:row.id, title:row.title, status:row.status, timeLimitMinutes:row.timeLimitMinutes||0,
   shuffleChoices:!!row.shuffleChoices,shuffleQuestions:!!row.shuffleQuestions,
   questions:teacher ? parse(row.questions) : studentQuestionOrder(parse(row.questions).map((q) => ({id:q.id,type:q.type,prompt:q.prompt,promptParts:q.promptParts,points:q.points,hint:q.hint||'',
-    choices:q.type==='choice'?q.choices:undefined,
+    choices:q.type==='choice'?q.choices:undefined,choiceImages:q.type==='choice'?q.choiceImages:undefined,
     pairs:q.type==='match'?q.pairs.map((v)=>v.left):undefined,
     options:q.type==='match'?q.pairs.map((v)=>v.right).reverse():q.type==='order'?[...q.items].reverse():undefined})),{shuffleChoices:!!row.shuffleChoices,shuffleQuestions:!!row.shuffleQuestions},attemptId),
   updatedAt:row.updatedAt });
@@ -29,14 +29,15 @@ const question = (raw) => {
   if (type==='ox' && accepted.some((s)=>!['O','X'].includes(s.toUpperCase()))) fail(400,'O/X 정답은 O 또는 X로 입력하세요.');
   const rubric=String(raw.rubric||'').trim().slice(0,3000);
   if (type==='essay' && !rubric) fail(400,'서술형 채점 기준을 입력하세요.');
-  const choices=type==='choice' ? (Array.isArray(raw.choices)?raw.choices:[]).map((v)=>String(v||'').trim()).filter(Boolean).slice(0,8) : [];
+  const choices=type==='choice' ? (Array.isArray(raw.choices)?raw.choices:[]).map((v)=>String(v||'').trim().slice(0,300)).slice(0,8) : [];
+  const choiceImages=type==='choice' ? choices.map((_,i)=>String(raw.choiceImages?.[i]||'')) : [];
   const correct=type==='choice' ? Number(raw.correct) : 0;
-  if(type==='choice' && (choices.length<2 || !Number.isInteger(correct) || correct<0 || correct>=choices.length)) fail(400,'선택형은 보기 2개 이상과 정답 보기를 지정하세요.');
+  if(type==='choice' && (choices.length<2 || choices.some((value,i)=>!value&&!choiceImages[i] || choiceImages[i]&&!imageIdPattern.test(choiceImages[i])) || !Number.isInteger(correct) || correct<0 || correct>=choices.length)) fail(400,'선택형은 글이나 이미지가 있는 보기 2개 이상과 정답 보기를 지정하세요.');
   const pairs=type==='match' ? (Array.isArray(raw.pairs)?raw.pairs:[]).map((v)=>({left:String(v?.left||'').trim(),right:String(v?.right||'').trim()})).slice(0,10) : [];
   if(type==='match' && (pairs.length<2 || pairs.some((v)=>!v.left||!v.right))) fail(400,'짝맞추기는 두 쌍 이상을 완성하세요.');
   const items=type==='order' ? (Array.isArray(raw.items)?raw.items:[]).map((v)=>String(v||'').trim()).slice(0,10) : [];
   if(type==='order' && (items.length<2 || items.some((v)=>!v))) fail(400,'순서맞추기는 두 단계 이상을 입력하세요.');
-  return {id:String(raw.id||crypto.randomUUID()),type,prompt,...(promptParts?{promptParts}:{}),points,accepted,rubric,choices,correct,pairs,items,strict:raw.strict===true,hint:String(raw.hint||'').trim().slice(0,500)};
+  return {id:String(raw.id||crypto.randomUUID()),type,prompt,...(promptParts?{promptParts}:{}),points,accepted,rubric,choices,choiceImages,correct,pairs,items,strict:raw.strict===true,hint:String(raw.hint||'').trim().slice(0,500)};
 };
 function automatic(q,answer) {
   if(q.type==='essay') return {score:null,source:'teacher-pending',feedback:''};
