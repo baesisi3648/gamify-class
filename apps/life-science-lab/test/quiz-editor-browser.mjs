@@ -38,6 +38,16 @@ try {
   });
   await expect(editor.locator('img')).toHaveCount(2);
   for(const [index,text] of ['가','나','다','라'].entries())await card.locator('.quiz-option-input').nth(index).fill(text);
+  await card.locator('.quiz-option-input').first().focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(card.locator('.quiz-option-input').nth(1)).toBeFocused();
+  await page.keyboard.type('새 보기');
+  await expect(card.locator('.quiz-option-input').nth(1)).toHaveValue('새 보기');
+  await page.keyboard.press('ArrowUp');
+  await expect(card.locator('.quiz-option-input').first()).toBeFocused();
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect(card.locator('.quiz-option-input').first()).toBeFocused();
+  await card.locator('.quiz-option-input').nth(1).fill('나');
   await card.locator('[data-option-image-file]').first().setInputFiles({name:'첫보기.png',mimeType:'image/png',buffer:png});
   await expect(card.locator('[data-option-image-preview] img')).toHaveCount(1);
   await card.locator('.quiz-option-input').nth(1).evaluate((element)=>{

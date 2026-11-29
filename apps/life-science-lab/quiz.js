@@ -41,6 +41,14 @@ function bindPromptEditor(card,message,pendingUploads){
   };
 }
 function bindChoiceOptionImages(card,message,pendingUploads){
+  card.addEventListener('keydown',(event)=>{
+    if(!event.target.matches('.quiz-option-input')||card.querySelector('[name=type]').value!=='choice'||
+      !['ArrowUp','ArrowDown'].includes(event.key)||event.isComposing||event.keyCode===229||event.ctrlKey||event.altKey||event.metaKey||event.shiftKey)return;
+    const inputs=[...card.querySelectorAll('.quiz-option-row .quiz-option-input')];
+    const next=inputs[inputs.indexOf(event.target)+(event.key==='ArrowDown'?1:-1)];
+    if(!next)return;
+    event.preventDefault();next.focus();next.select();
+  });
   async function insertImage(row,file){
     try{
       const id=await uploadQuizFile(file,pendingUploads);
@@ -68,7 +76,7 @@ function bindChoiceOptionImages(card,message,pendingUploads){
   });
 }
 function editorFields(type) {
-  if(type==='choice')return '<div class="quiz-options" data-options></div><button type="button" data-add-option>보기 추가</button><p class="hint">보기마다 글이나 이미지를 넣을 수 있습니다. 보기 입력 칸에 이미지를 붙여넣거나 이미지 버튼을 누르세요. 정답 보기도 선택하세요.</p>';
+  if(type==='choice')return '<div class="quiz-options" data-options></div><button type="button" data-add-option>보기 추가</button><p class="hint">보기 입력 중 ↑·↓로 다른 보기 칸으로 이동할 수 있습니다. 글이나 이미지를 넣고 정답 보기를 선택하세요.</p>';
   if(type==='short')return '<div class="quiz-options" data-options></div><button type="button" data-add-option>유사 정답 추가</button><label class="quiz-inline"><input type="checkbox" name="strict"> 띄어쓰기까지 맞아야 정답</label>';
   if(type==='ox')return '<div class="quiz-ox"><label><input type="radio" name="ox-answer" value="O" checked> O</label><label><input type="radio" name="ox-answer" value="X"> X</label></div>';
   if(type==='essay')return '<label>교사 채점 기준<textarea name="rubric" maxlength="3000" placeholder="핵심 개념과 배점 기준을 적어 주세요" required></textarea></label>';
