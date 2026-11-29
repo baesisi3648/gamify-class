@@ -9,6 +9,7 @@ test('퀴즈는 그룹과 역할을 격리하고 교사가 최종 채점을 확�
   LAB_DB.raw.exec(readFileSync(new URL('../migrations/0003_quizzes.sql',import.meta.url),'utf8'));
   LAB_DB.raw.exec(readFileSync(new URL('../migrations/0004_quiz_timer.sql',import.meta.url),'utf8'));
   LAB_DB.raw.exec(readFileSync(new URL('../migrations/0005_quiz_shuffle.sql',import.meta.url),'utf8'));
+  LAB_DB.raw.exec(readFileSync(new URL('../migrations/0006_quiz_access_code.sql',import.meta.url),'utf8'));
   const student={id:'student-1',groupId:'legacy',authVersion:1,active:true,name:'테스트학생'};
   LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
   const teacher={role:'teacher',groupId:'legacy',owner:true};
@@ -44,7 +45,7 @@ test('퀴즈는 그룹과 역할을 격리하고 교사가 최종 채점을 확�
 });
 
 test('제한 시간은 첫 열람부터 시작하며 만료 시 저장된 답안을 제출한다',async()=>{
-  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   const student={id:'timer-student',groupId:'legacy',authVersion:1,active:true,name:'시간시험'};
   LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
   const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
@@ -62,7 +63,7 @@ test('제한 시간은 첫 열람부터 시작하며 만료 시 저장된 답안
 });
 
 test('선택형·짝맞추기·순서맞추기는 정답을 숨기고 정확히 채점한다',async()=>{
-  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   const student={id:'student-2',groupId:'legacy',authVersion:1,active:true,name:'테스트학생'};
   LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
   const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
@@ -86,7 +87,7 @@ test('선택형·짝맞추기·순서맞추기는 정답을 숨기고 정확히 
 });
 
 test('보기·유형별 문항 섞기를 켜도 재입장과 자동 채점이 일치한다',async()=>{
-  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   const student={id:'shuffle-student',groupId:'legacy',authVersion:1,active:true,name:'섞기학생'};
   LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
   const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
@@ -111,7 +112,7 @@ test('보기·유형별 문항 섞기를 켜도 재입장과 자동 채점이 �
 });
 
 test('이미지·밑줄·하이라이트 문항을 저장하고 학생에게 안전한 구조만 전달한다',async()=>{
-  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   const student={id:'rich-student',groupId:'legacy',authVersion:1,active:true,name:'이미지학생'};
   LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
   const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
@@ -128,7 +129,7 @@ test('이미지·밑줄·하이라이트 문항을 저장하고 학생에게 안
 });
 
 test('이미지만 있는 선택형 보기도 섞기·채점에서 원래 정답과 연결된다',async()=>{
-  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   const student={id:'choice-image-student',groupId:'legacy',authVersion:1,active:true,name:'보기학생'};
   LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
   const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
@@ -143,4 +144,32 @@ test('이미지만 있는 선택형 보기도 섞기·채점에서 원래 정답
   assert.equal(displayed.choiceImages[displayed.choiceOrder.indexOf(0)],image);
   await call('quiz.submit',{quizId:id,version:view.attempt.version,answers:{picture:'0'}},pupil);
   assert.equal((await call('quiz.results',{id})).attempts[0].grading.picture.score,3);
+});
+
+test('입장 코드가 있는 퀴즈는 문제를 숨기고 코드 확인 후에만 응시를 시작한다',async()=>{
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const student={id:'coded-student',groupId:'legacy',authVersion:1,active:true,name:'코드학생'};
+  LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
+  const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
+  const call=(action,p={},actor=teacher)=>handleQuiz(action,p,actor,env);
+  const questions=[{id:'q',type:'ox',prompt:'효소는 촉매이다.',points:2,accepted:'O'}];
+  await assert.rejects(call('quiz.create',{title:'짧은 코드',accessCode:'123',questions}),{status:400});
+  const {id}=await call('quiz.create',{title:'보호 퀴즈',accessCode:'class-2026',questions});
+  await call('quiz.status',{id,status:'open'});
+  const listed=(await call('quiz.list',{},pupil)).quizzes[0];
+  assert.equal(listed.requiresCode,true);assert.equal(listed.questionCount,1);
+  assert.equal(listed.questions,undefined);assert.equal(JSON.stringify(listed).includes('효소는 촉매'),false);
+  await assert.rejects(call('quiz.attempt',{quizId:id},pupil),{status:403});
+  await assert.rejects(call('quiz.attempt',{quizId:id,accessCode:'wrong'},pupil),{status:403});
+  assert.equal(LAB_DB.raw.prepare('SELECT COUNT(*) n FROM LabQuizAttempts').get().n,0);
+  const started=await call('quiz.attempt',{quizId:id,accessCode:'class-2026'},pupil);
+  assert.equal(started.quiz.questions[0].prompt,'효소는 촉매이다.');
+  assert.equal(started.quiz.questions[0].accepted,undefined);
+  await call('quiz.save',{quizId:id,version:started.attempt.version,answers:{q:'O'}},pupil);
+  const preview=(await call('quiz.results',{id})).previewQuiz;
+  assert.equal(preview.questions[0].accepted,undefined);
+  assert.equal(LAB_DB.raw.prepare('SELECT accessCodeHash FROM LabQuizzes WHERE id=?').get(id).accessCodeHash.includes('class-2026'),false);
+  const {id:openId}=await call('quiz.create',{title:'공개 퀴즈',questions});
+  await call('quiz.status',{id:openId,status:'open'});
+  assert.equal((await call('quiz.attempt',{quizId:openId},pupil)).quiz.questions.length,1);
 });

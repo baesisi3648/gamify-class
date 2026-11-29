@@ -72,10 +72,12 @@ try {
   if(JSON.stringify(beforeDrag)===JSON.stringify(afterDrag))throw new Error('끌어놓기로 보기 순서가 바뀌지 않았습니다.');
   await page.locator('[name=shuffleChoices]').check();
   await page.locator('[name=shuffleQuestions]').check();
+  await page.locator('[name=accessCode]').fill('class-2026');
   await page.locator('#quiz-create button.primary').click();
   const created=await page.evaluate(()=>window.createdQuiz);
   if(!created)throw new Error('퀴즈가 저장되지 않았습니다.');
   if(!created.shuffleChoices||!created.shuffleQuestions)throw new Error('섞기 설정이 저장되지 않았습니다.');
+  if(created.accessCode!=='class-2026')throw new Error('입장 코드가 저장 요청에 포함되지 않았습니다.');
   if(created.questions[0].promptParts.filter((part)=>part.image).length!==2)throw new Error('파일·붙여넣기 이미지가 문제에 반영되지 않았습니다.');
   if(created.questions[0].choiceImages.filter(Boolean).length!==2)throw new Error('보기 파일·붙여넣기 이미지가 저장되지 않았습니다.');
   if(!created.questions[0].promptParts.some((part)=>part.underline)||!created.questions[0].promptParts.some((part)=>part.highlight))throw new Error('밑줄·하이라이트가 문제에 반영되지 않았습니다. '+JSON.stringify(created.questions[0].promptParts));
@@ -99,12 +101,37 @@ try {
   await expect(studentPage.locator('.quiz-student-options input').first()).toHaveAttribute('value','0');
   await studentPage.evaluate(async()=>{
     const {renderQuiz}=await import('./quiz.js');
+    const quiz={id:'locked',title:'코드 퀴즈',status:'open',questions:[{id:'q1',type:'ox',prompt:'확인 문제',points:1,hint:''}]};
+    const api=async(action,payload)=>{
+      if(action==='quiz.list')return {quizzes:[{id:'locked',title:'코드 퀴즈',status:'open',questionCount:1,requiresCode:true}]};
+      if(action==='quiz.attempt'){if(payload.accessCode!=='class-2026')throw new Error('입장 코드가 올바르지 않습니다.');return {quiz,attempt:{id:'a',status:'draft',answers:{},version:1}};}
+      throw new Error(action);
+    };
+    const esc=(value)=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+    await renderQuiz({main:document.querySelector('#main'),api,user:{role:'student'},esc});
+  });
+  await studentPage.locator('[data-open]').click();
+  await expect(studentPage.locator('#quiz-code-form')).toBeVisible();
+  await expect(studentPage.locator('.quiz-question')).toHaveCount(0);
+  await studentPage.locator('[name=accessCode]').fill('wrong');
+  await studentPage.locator('#quiz-code-form button').click();
+  await expect(studentPage.locator('#quiz-message')).toContainText('올바르지');
+  await studentPage.locator('[name=accessCode]').fill('class-2026');
+  await studentPage.locator('#quiz-code-form button').click();
+  await expect(studentPage.locator('.quiz-question')).toBeVisible();
+  await studentPage.evaluate(async()=>{
+    const {renderQuiz}=await import('./quiz.js');
     const quiz={id:'rich-demo',title:'그림 문제',status:'open',questions:[{id:'q1',type:'choice',prompt:'효소 그림',promptParts:[{text:'효소 그림',underline:true,highlight:true},{image:'11111111-2222-4333-8444-000000000001'}],choices:['','글 보기'],choiceImages:['11111111-2222-4333-8444-000000000004',''],correct:0,points:2,hint:''}]};
     const api=async(action)=>action==='quiz.list'?{quizzes:[quiz]}:{quiz,attempts:[{id:'attempt-1',student:'학생',status:'graded',answers:{q1:'0'},grading:{q1:{score:2}}}]};
     const esc=(value)=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
     await renderQuiz({main:document.querySelector('#main'),api,user:{role:'teacher'},esc,mode:'results'});
   });
   await studentPage.locator('[data-open]').click();
+  await studentPage.locator('#quiz-preview').click();
+  await expect(studentPage.locator('#quiz-detail .quiz-question .quiz-prompt-image')).toBeVisible();
+  await studentPage.locator('#quiz-overview').click();
+  await expect(studentPage.locator('#quiz-detail .quiz-question')).toHaveCount(1);
+  await expect(studentPage.locator('#quiz-detail summary')).toContainText('정답');
   await studentPage.locator('[data-paper]').click();
   await expect(studentPage.locator('.quiz-paper .quiz-prompt-image')).toBeVisible();
   await expect(studentPage.locator('.quiz-paper-answer .quiz-choice-image')).toBeVisible();

@@ -1,10 +1,11 @@
 import {studentQuestionOrder} from './quiz-order.js';
+import {passwordHash,verifyPassword} from './auth.js';
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const parse = (value) => JSON.parse(value || '[]');
 const clean = (value) => String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, '').toLocaleLowerCase('ko');
 const imageIdPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const quizRow = (row, teacher = false, attemptId = '') => row && ({ id:row.id, title:row.title, status:row.status, timeLimitMinutes:row.timeLimitMinutes||0,
-  shuffleChoices:!!row.shuffleChoices,shuffleQuestions:!!row.shuffleQuestions,
+  shuffleChoices:!!row.shuffleChoices,shuffleQuestions:!!row.shuffleQuestions,requiresCode:!!row.accessCodeHash,questionCount:parse(row.questions).length,
   questions:teacher ? parse(row.questions) : studentQuestionOrder(parse(row.questions).map((q) => ({id:q.id,type:q.type,prompt:q.prompt,promptParts:q.promptParts,points:q.points,hint:q.hint||'',
     choices:q.type==='choice'?q.choices:undefined,choiceImages:q.type==='choice'?q.choiceImages:undefined,
     pairs:q.type==='match'?q.pairs.map((v)=>v.left):undefined,
@@ -81,13 +82,15 @@ export async function handleQuiz(action,p,user,env) {
   }
   if(action==='quiz.list') {
     const {results}=await db.prepare('SELECT * FROM LabQuizzes WHERE groupId = ? ORDER BY createdAt DESC').bind(groupId).all();
-    return {quizzes:results.filter((r)=>teacher||r.status!=='hidden').map((r)=>quizRow(r,teacher))};
+    return {quizzes:results.filter((r)=>teacher||r.status!=='hidden').map((r)=>teacher?quizRow(r,true):({id:r.id,title:r.title,status:r.status,timeLimitMinutes:r.timeLimitMinutes||0,shuffleChoices:!!r.shuffleChoices,shuffleQuestions:!!r.shuffleQuestions,requiresCode:!!r.accessCodeHash,questionCount:parse(r.questions).length}))};
   }
   if(action==='quiz.attempt') {
     if(teacher) fail(403,'학생 전용 요청입니다.');
     const quiz=await getQuiz(db,String(p.quizId||''),groupId);
     if(quiz.status==='hidden') fail(403,'현재 응시할 수 없는 퀴즈입니다.');
+    if(quiz.accessCodeHash && !(await verifyPassword(String(p.accessCode||''),quiz.accessCodeHash))) fail(403,'입장 코드가 올바르지 않습니다.');
     let attempt=await getAttempt(db,quiz.id,user);
+    if(!attempt && quiz.status!=='open') fail(403,'종료된 퀴즈는 새로 열 수 없습니다.');
     if(!attempt && quiz.status==='open') {
       const now=new Date().toISOString(),deadlineAt=quiz.timeLimitMinutes ? new Date(Date.now()+quiz.timeLimitMinutes*60000).toISOString() : null;
       await db.prepare('INSERT OR IGNORE INTO LabQuizAttempts (id,quizId,groupId,studentId,answers,grading,status,version,createdAt,updatedAt,deadlineAt) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),quiz.id,groupId,user.id,'{}','{}','draft',1,now,now,deadlineAt).run();
@@ -120,8 +123,11 @@ export async function handleQuiz(action,p,user,env) {
     const timeLimitMinutes=Number(p.timeLimitMinutes||0);
     if(!Number.isInteger(timeLimitMinutes)||timeLimitMinutes<0||timeLimitMinutes>180) fail(400,'제한 시간은 없음 또는 1~180분으로 설정하세요.');
     const shuffleChoices=p.shuffleChoices===true,shuffleQuestions=p.shuffleQuestions===true;
+    const accessCode=String(p.accessCode||'').trim();
+    if(accessCode && (accessCode.length<4||accessCode.length>32)) fail(400,'입장 코드는 4~32자로 입력하세요.');
+    const accessCodeHash=accessCode?await passwordHash(accessCode):'';
     const id=crypto.randomUUID(),now=new Date().toISOString();
-    await db.prepare('INSERT INTO LabQuizzes (id,groupId,title,status,questions,createdAt,updatedAt,timeLimitMinutes,shuffleChoices,shuffleQuestions) VALUES (?,?,?,?,?,?,?,?,?,?)').bind(id,groupId,title,'hidden',JSON.stringify(questions),now,now,timeLimitMinutes,Number(shuffleChoices),Number(shuffleQuestions)).run();
+    await db.prepare('INSERT INTO LabQuizzes (id,groupId,title,status,questions,createdAt,updatedAt,timeLimitMinutes,shuffleChoices,shuffleQuestions,accessCodeHash) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(id,groupId,title,'hidden',JSON.stringify(questions),now,now,timeLimitMinutes,Number(shuffleChoices),Number(shuffleQuestions),accessCodeHash).run();
     return {id};
   }
   if(action==='quiz.status') {
@@ -134,7 +140,7 @@ export async function handleQuiz(action,p,user,env) {
     const quiz=await getQuiz(db,String(p.id||''),groupId);
     const {results}=await db.prepare('SELECT a.*,s.data AS studentData FROM LabQuizAttempts a LEFT JOIN Students s ON s.id=a.studentId WHERE a.quizId=? AND a.groupId=? ORDER BY a.updatedAt DESC').bind(quiz.id,groupId).all();
     const attempts=await Promise.all(results.map(async(r)=>({...attemptRow(await finishExpired(db,quiz,r),true),student:JSON.parse(r.studentData||'{}').name||r.studentId})));
-    return {quiz:quizRow(quiz,true),attempts};
+    return {quiz:quizRow(quiz,true),previewQuiz:quizRow(quiz,false,'teacher-preview'),attempts};
   }
   if(action==='quiz.grade') {
     const row=await db.prepare('SELECT a.* FROM LabQuizAttempts a JOIN LabQuizzes q ON q.id=a.quizId WHERE a.id=? AND a.groupId=? AND q.groupId=?').bind(String(p.id||''),groupId,groupId).first();

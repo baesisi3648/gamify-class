@@ -1,0 +1,1 @@
+ALTER TABLE LabQuizzes ADD COLUMN accessCodeHash TEXT NOT NULL DEFAULT '';
