@@ -9,7 +9,7 @@ const scoreSummary=(quiz,grading)=>{
   const rawMax=rawMaximum(quiz),rawScore=Object.values(grading||{}).reduce((total,item)=>total+(Number(item?.score)||0),0);
   return {rawScore,rawMax,convertedScore:quiz.convertedMax>0?Math.round(rawScore/rawMax*quiz.convertedMax*100)/100:null,convertedMax:Number(quiz.convertedMax)||0};
 };
-const quizRow = (row, teacher = false, attemptId = '') => row && ({ id:row.id, title:row.title, status:row.status, timeLimitMinutes:row.timeLimitMinutes||0,
+const quizRow = (row, teacher = false, attemptId = '') => row && ({ id:row.id, title:row.title, status:row.status, version:teacher?row.version:undefined, timeLimitMinutes:row.timeLimitMinutes||0,
   shuffleChoices:!!row.shuffleChoices,shuffleQuestions:!!row.shuffleQuestions,requiresCode:!!row.accessCodeHash,questionCount:parse(row.questions).length,rawMax:rawMaximum(row),convertedMax:Number(row.convertedMax)||0,
   questions:teacher ? parse(row.questions) : studentQuestionOrder(parse(row.questions).map((q) => ({id:q.id,type:q.type,prompt:q.prompt,promptParts:q.promptParts,points:q.points,hint:q.hint||'',
     choices:q.type==='choice'?q.choices:undefined,choiceImages:q.type==='choice'?q.choiceImages:undefined,
@@ -155,6 +155,30 @@ export async function handleQuiz(action,p,user,env) {
     const id=crypto.randomUUID(),now=new Date().toISOString();
     await db.prepare('INSERT INTO LabQuizzes (id,groupId,title,status,questions,createdAt,updatedAt,timeLimitMinutes,shuffleChoices,shuffleQuestions,accessCodeHash) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(id,groupId,title,'hidden',JSON.stringify(questions),now,now,timeLimitMinutes,Number(shuffleChoices),Number(shuffleQuestions),accessCodeHash).run();
     return {id};
+  }
+  if(action==='quiz.update') {
+    const quiz=await getQuiz(db,String(p.id||''),groupId);
+    if(Number(p.version)!==quiz.version)fail(409,'퀴즈가 다른 화면에서 변경됐습니다. 다시 불러오세요.');
+    const title=String(p.title||'').trim();
+    if(!title||title.length>120)fail(400,'퀴즈 제목을 확인하세요.');
+    const accessCodeAction=String(p.accessCodeAction||'keep');
+    if(!['keep','replace','remove'].includes(accessCodeAction))fail(400,'입장 코드 변경 방식을 확인하세요.');
+    const accessCode=String(p.accessCode||'').trim();
+    if(accessCodeAction==='replace'&&(accessCode.length<4||accessCode.length>32))fail(400,'새 입장 코드는 4~32자로 입력하세요.');
+    const accessCodeHash=accessCodeAction==='replace'?await passwordHash(accessCode):accessCodeAction==='remove'?'':quiz.accessCodeHash;
+    const now=new Date().toISOString();
+    if(p.scope==='metadata'){
+      const updated=await db.prepare('UPDATE LabQuizzes SET title=?,accessCodeHash=?,updatedAt=?,version=version+1 WHERE id=? AND groupId=? AND version=?').bind(title,accessCodeHash,now,quiz.id,groupId,quiz.version).run();
+      if(!updated.meta.changes)fail(409,'퀴즈가 변경됐습니다. 다시 불러오세요.');
+      return {id:quiz.id,version:quiz.version+1};
+    }
+    const questions=Array.isArray(p.questions)?p.questions.map(question):[];
+    if(!questions.length||questions.length>50||new Set(questions.map((q)=>q.id)).size!==questions.length)fail(400,'1~50개 문항과 고유한 문항 ID를 확인하세요.');
+    const timeLimitMinutes=Number(p.timeLimitMinutes||0);
+    if(!Number.isInteger(timeLimitMinutes)||timeLimitMinutes<0||timeLimitMinutes>180)fail(400,'제한 시간은 없음 또는 1~180분으로 설정하세요.');
+    const updated=await db.prepare('UPDATE LabQuizzes SET title=?,questions=?,timeLimitMinutes=?,shuffleChoices=?,shuffleQuestions=?,accessCodeHash=?,updatedAt=?,version=version+1 WHERE id=? AND groupId=? AND version=? AND NOT EXISTS (SELECT 1 FROM LabQuizAttempts WHERE quizId=?)').bind(title,JSON.stringify(questions),timeLimitMinutes,Number(p.shuffleChoices===true),Number(p.shuffleQuestions===true),accessCodeHash,now,quiz.id,groupId,quiz.version,quiz.id).run();
+    if(!updated.meta.changes)fail(409,'학생 응시가 시작됐거나 퀴즈가 변경됐습니다. 문항 수정 전에 응시 현황을 확인하세요.');
+    return {id:quiz.id,version:quiz.version+1};
   }
   if(action==='quiz.status') {
     const quiz=await getQuiz(db,String(p.id||''),groupId);

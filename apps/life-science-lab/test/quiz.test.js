@@ -11,6 +11,7 @@ test('퀴즈는 그룹과 역할을 격리하고 교사가 최종 채점을 확�
   LAB_DB.raw.exec(readFileSync(new URL('../migrations/0005_quiz_shuffle.sql',import.meta.url),'utf8'));
   LAB_DB.raw.exec(readFileSync(new URL('../migrations/0006_quiz_access_code.sql',import.meta.url),'utf8'));
   LAB_DB.raw.exec(readFileSync(new URL('../migrations/0007_quiz_retake_conversion.sql',import.meta.url),'utf8'));
+  LAB_DB.raw.exec(readFileSync(new URL('../migrations/0008_quiz_edit_version.sql',import.meta.url),'utf8'));
   const student={id:'student-1',groupId:'legacy',authVersion:1,active:true,name:'테스트학생'};
   LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
   const teacher={role:'teacher',groupId:'legacy',owner:true};
@@ -46,7 +47,7 @@ test('퀴즈는 그룹과 역할을 격리하고 교사가 최종 채점을 확�
 });
 
 test('제한 시간은 첫 열람부터 시작하며 만료 시 저장된 답안을 제출한다',async()=>{
-  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql','0008_quiz_edit_version.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   const student={id:'timer-student',groupId:'legacy',authVersion:1,active:true,name:'시간시험'};
   LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
   const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
@@ -64,7 +65,7 @@ test('제한 시간은 첫 열람부터 시작하며 만료 시 저장된 답안
 });
 
 test('선택형·짝맞추기·순서맞추기는 정답을 숨기고 정확히 채점한다',async()=>{
-  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql','0008_quiz_edit_version.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   const student={id:'student-2',groupId:'legacy',authVersion:1,active:true,name:'테스트학생'};
   LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
   const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
@@ -88,7 +89,7 @@ test('선택형·짝맞추기·순서맞추기는 정답을 숨기고 정확히 
 });
 
 test('보기·유형별 문항 섞기를 켜도 재입장과 자동 채점이 일치한다',async()=>{
-  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql','0008_quiz_edit_version.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   const student={id:'shuffle-student',groupId:'legacy',authVersion:1,active:true,name:'섞기학생'};
   LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
   const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
@@ -113,7 +114,7 @@ test('보기·유형별 문항 섞기를 켜도 재입장과 자동 채점이 �
 });
 
 test('이미지·밑줄·하이라이트 문항을 저장하고 학생에게 안전한 구조만 전달한다',async()=>{
-  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql','0008_quiz_edit_version.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   const student={id:'rich-student',groupId:'legacy',authVersion:1,active:true,name:'이미지학생'};
   LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
   const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
@@ -130,7 +131,7 @@ test('이미지·밑줄·하이라이트 문항을 저장하고 학생에게 안
 });
 
 test('이미지만 있는 선택형 보기도 섞기·채점에서 원래 정답과 연결된다',async()=>{
-  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql','0008_quiz_edit_version.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   const student={id:'choice-image-student',groupId:'legacy',authVersion:1,active:true,name:'보기학생'};
   LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
   const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
@@ -148,7 +149,7 @@ test('이미지만 있는 선택형 보기도 섞기·채점에서 원래 정답
 });
 
 test('입장 코드가 있는 퀴즈는 문제를 숨기고 코드 확인 후에만 응시를 시작한다',async()=>{
-  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql','0008_quiz_edit_version.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   const student={id:'coded-student',groupId:'legacy',authVersion:1,active:true,name:'코드학생'};
   LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
   const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
@@ -176,7 +177,7 @@ test('입장 코드가 있는 퀴즈는 문제를 숨기고 코드 확인 후에
 });
 
 test('임시 답안 재접속, 제출 잠금, 교사 답안·점수 수정, 변환 점수와 재응시 기록',async()=>{
-  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql','0008_quiz_edit_version.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   const student={id:'retake-student',groupId:'legacy',authVersion:1,active:true,name:'재응시학생'};
   LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
   const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
@@ -208,4 +209,33 @@ test('임시 답안 재접속, 제출 잠금, 교사 답안·점수 수정, 변�
   const history=(await call('quiz.results',{id})).history[result.id];
   assert.equal(history.length,1);assert.equal(history[0].answers.essay,'교사가 수정한 설명');
   await assert.rejects(call('quiz.retake',{id:result.id,version:restarted.attempt.version}),{status:409});
+});
+
+test('교사는 응시 전 문항을 수정하고 응시 후에는 기본 정보만 수정한다',async()=>{
+  const LAB_DB=d1Shim();for(const name of ['0003_quizzes.sql','0004_quiz_timer.sql','0005_quiz_shuffle.sql','0006_quiz_access_code.sql','0007_quiz_retake_conversion.sql','0008_quiz_edit_version.sql'])LAB_DB.raw.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  const student={id:'edit-student',groupId:'legacy',authVersion:1,active:true,name:'편집학생'};
+  LAB_DB.raw.prepare('INSERT INTO Students (id,grp,data) VALUES (?,?,?)').run(student.id,'legacy',JSON.stringify(student));
+  const env={LAB_DB},teacher={role:'teacher',groupId:'legacy',owner:true},pupil={role:'student',groupId:'legacy',id:student.id,authVersion:1};
+  const call=(action,p={},actor=teacher)=>handleQuiz(action,p,actor,env);
+  const original={id:'question-1',type:'ox',prompt:'처음 문제',points:5,accepted:'O'};
+  const {id}=await call('quiz.create',{title:'수정할 퀴즈',questions:[original]});
+  const listed=(await call('quiz.list')).quizzes.find((q)=>q.id===id);
+  assert.equal(listed.version,1);
+  const modified={...original,prompt:'고친 문제',accepted:'X'};
+  const updated=await call('quiz.update',{id,version:listed.version,title:'고친 퀴즈',questions:[modified],timeLimitMinutes:5,shuffleQuestions:true,accessCodeAction:'replace',accessCode:'class-2026'});
+  assert.equal(updated.version,2);
+  await assert.rejects(call('quiz.update',{id,version:1,title:'예전 화면',questions:[modified]}),{status:409});
+  const after=(await call('quiz.list')).quizzes.find((q)=>q.id===id);
+  assert.equal(after.title,'고친 퀴즈');assert.equal(after.questions[0].id,'question-1');assert.equal(after.questions[0].accepted[0],'X');
+  assert.equal(after.timeLimitMinutes,5);assert.equal(after.requiresCode,true);
+  await call('quiz.status',{id,status:'open'});
+  await assert.rejects(call('quiz.attempt',{quizId:id},pupil),{status:403});
+  const started=await call('quiz.attempt',{quizId:id,accessCode:'class-2026'},pupil);
+  assert.equal(started.quiz.questions[0].prompt,'고친 문제');
+  await assert.rejects(call('quiz.update',{id,version:2,title:'문항 변경 시도',questions:[original]}),{status:409});
+  const safe=await call('quiz.update',{id,version:2,scope:'metadata',title:'최종 제목',accessCodeAction:'remove'});
+  assert.equal(safe.version,3);
+  assert.equal((await call('quiz.list')).quizzes.find((q)=>q.id===id).requiresCode,false);
+  const resumed=await call('quiz.attempt',{quizId:id},pupil);assert.equal(resumed.attempt.id,started.attempt.id);
+  assert.equal(LAB_DB.raw.prepare('SELECT COUNT(*) n FROM LabQuizAttempts').get().n,1);
 });

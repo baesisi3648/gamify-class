@@ -118,7 +118,7 @@ function questionCard(number,type='choice') {
 }
 function collect(card) {
   const type=card.querySelector('[name=type]').value;
-  const row={type,promptParts:collectPromptParts(card.querySelector('[data-prompt-editor]')),points:card.querySelector('[name=points]').value,hint:card.querySelector('[name=hint]').value};
+  const row={...(card.dataset.questionId?{id:card.dataset.questionId}:{}),type,promptParts:collectPromptParts(card.querySelector('[data-prompt-editor]')),points:card.querySelector('[name=points]').value,hint:card.querySelector('[name=hint]').value};
   const options=[...card.querySelectorAll('.quiz-option-input')].map((el)=>el.value);
   if(type==='choice'){row.choices=options;row.choiceImages=[...card.querySelectorAll('.quiz-option-row')].map((option)=>option.querySelector('[data-option-image-preview] img')?.dataset.quizImageId||'');row.correct=Number(card.querySelector('.quiz-correct input:checked')?.value||0);}
   if(type==='short'){row.accepted=options.join('\n');row.strict=card.querySelector('[name=strict]').checked;}
@@ -127,6 +127,25 @@ function collect(card) {
   if(type==='match')row.pairs=options.map((left,i)=>({left,right:card.querySelectorAll('.quiz-pair-input')[i].value}));
   if(type==='order')row.items=options;
   return row;
+}
+function fillQuestionCard(card,q,esc) {
+  card.dataset.questionId=q.id;
+  const editor=card.querySelector('[data-prompt-editor]');
+  editor.innerHTML=Array.isArray(q.promptParts)?q.promptParts.map((part)=>part.image?'<img class="quiz-prompt-image" src="/api/lab/quiz-image/'+esc(part.image)+'" data-quiz-image-id="'+esc(part.image)+'" alt="문제 이미지">':(part.highlight?'<mark>':'')+(part.underline?'<u>':'')+esc(part.text).replace(/\n/g,'<br>')+(part.underline?'</u>':'')+(part.highlight?'</mark>':'')).join(''):esc(q.prompt||'');
+  card.querySelector('[name=points]').value=q.points;
+  card.querySelector('[name=hint]').value=q.hint||'';
+  const options=card.querySelector('[data-options]');
+  const count=q.type==='choice'?q.choices.length:q.type==='short'?q.accepted.length:q.type==='match'?q.pairs.length:q.type==='order'?q.items.length:0;
+  if(options){while(options.children.length<count)addOption(card);while(options.children.length>count)options.lastElementChild.remove();}
+  card.querySelectorAll('.quiz-option-row').forEach((row,i)=>{
+    row.querySelector('.quiz-option-input').value=q.type==='choice'?q.choices[i]:q.type==='short'?q.accepted[i]:q.type==='match'?q.pairs[i].left:q.items[i];
+    if(q.type==='match')row.querySelector('.quiz-pair-input').value=q.pairs[i].right;
+    if(q.type==='choice'&&q.choiceImages?.[i])row.querySelector('[data-option-image-preview]').innerHTML='<img class="quiz-choice-image" src="/api/lab/quiz-image/'+esc(q.choiceImages[i])+'" data-quiz-image-id="'+esc(q.choiceImages[i])+'" alt="보기 이미지"><button type="button" data-remove-option-image>이미지 삭제</button>';
+  });
+  if(q.type==='choice')card.querySelectorAll('.quiz-correct input')[q.correct].checked=true;
+  if(q.type==='ox')card.querySelector('.quiz-ox input[value="'+q.accepted[0]+'"]').checked=true;
+  if(q.type==='short')card.querySelector('[name=strict]').checked=!!q.strict;
+  if(q.type==='essay')card.querySelector('[name=rubric]').value=q.rubric||'';
 }
 function answerControls(q,esc) {
   if(q.type==='ox')return '<div class="quiz-ox">'+['O','X'].map((v)=>'<label><input type="radio" name="'+esc(q.id)+'" value="'+v+'"> '+v+'</label>').join('')+'</div>';
@@ -154,16 +173,18 @@ export async function renderQuiz({main,api,user,esc,mode='full'}) {
   const writeDraft=(id,answers)=>{try{localStorage.setItem(draftKey(id),JSON.stringify({answers,updatedAt:Date.now()}));}catch{}}
   const clearDraft=(id)=>{try{localStorage.removeItem(draftKey(id));}catch{}}
   const pendingUploads=new Set();
-  async function list(){
+  async function list(editingId=''){
     const data=await api('quiz.list');
-    main.innerHTML=(mode==='results'?'':heading)+'<p id="quiz-message" role="status"></p>'+(user.role==='teacher' && mode!=='results' ?
-      '<section class="quiz-builder"><div class="quiz-builder-top"><h2>새 퀴즈 만들기</h2><p>문제를 추가하고 정답을 지정한 뒤 비공개로 저장하세요.</p></div><form id="quiz-create"><label class="quiz-title">퀴즈 제목<input name="title" maxlength="120" placeholder="예: 효소의 작용 원리" required></label><label class="quiz-time-setting">전체 제한 시간 (분) <input name="timeLimitMinutes" type="number" min="0" max="180" step="1" value="0" required><small>0분은 제한 없음 · 1~180분 설정 가능 · 학생이 처음 열 때 시작됩니다.</small></label><label class="quiz-time-setting">입장 코드 (선택)<input name="accessCode" type="text" minlength="4" maxlength="32" autocomplete="off" placeholder="비워두면 공개 퀴즈"><small>코드를 설정하면 응시 중인 퀴즈도 코드 확인 후에만 문제를 볼 수 있습니다. 4~32자.</small></label>'+shuffleSettings+'<div id="quiz-questions"></div><div class="quiz-type-grid">'+Object.entries(qType).map(([id,label])=>'<button type="button" data-add-kind="'+id+'">＋ '+label+'</button>').join('')+'</div><div class="quiz-builder-actions"><span>서술형은 교사가 최종 채점합니다.</span><button class="primary">비공개로 저장</button></div></form></section>' : '')+
+    const editing=user.role==='teacher'?data.quizzes.find((q)=>q.id===editingId):null;
+    main.innerHTML=(mode==='results'?'':heading)+'<p id="quiz-message" role="status"></p>'+(user.role==='teacher' && (mode!=='results'||editing) ?
+      '<section class="quiz-builder"><div class="quiz-builder-top"><h2>'+(editing?'퀴즈 수정':'새 퀴즈 만들기')+'</h2><p>'+(editing?'학생 응시가 시작되기 전에는 문항과 설정을 수정할 수 있습니다.':'문제를 추가하고 정답을 지정한 뒤 비공개로 저장하세요.')+'</p></div><form id="quiz-create"><label class="quiz-title">퀴즈 제목<input name="title" maxlength="120" placeholder="예: 효소의 작용 원리" required></label><label class="quiz-time-setting">전체 제한 시간 (분) <input name="timeLimitMinutes" type="number" min="0" max="180" step="1" value="0" required><small>0분은 제한 없음 · 1~180분 설정 가능 · 학생이 처음 열 때 시작됩니다.</small></label>'+(editing?'<label class="quiz-time-setting">입장 코드 변경<select name="accessCodeAction"><option value="keep">기존 코드 유지</option><option value="replace">새 코드로 변경</option><option value="remove">코드 제거</option></select><input name="accessCode" type="text" minlength="4" maxlength="32" autocomplete="off" placeholder="새 코드로 변경할 때만 입력"><small>보안을 위해 기존 코드는 표시하지 않습니다.</small></label>':'<label class="quiz-time-setting">입장 코드 (선택)<input name="accessCode" type="text" minlength="4" maxlength="32" autocomplete="off" placeholder="비워두면 공개 퀴즈"><small>코드를 설정하면 응시 중인 퀴즈도 코드 확인 후에만 문제를 볼 수 있습니다. 4~32자.</small></label>')+shuffleSettings+'<div id="quiz-questions"></div><div class="quiz-type-grid">'+Object.entries(qType).map(([id,label])=>'<button type="button" data-add-kind="'+id+'">＋ '+label+'</button>').join('')+'</div><div class="quiz-builder-actions"><span>서술형은 교사가 최종 채점합니다.</span>'+(editing?'<button type="button" id="quiz-edit-cancel">취소</button>':'')+'<button class="primary">'+(editing?'수정 내용 저장':'비공개로 저장')+'</button></div></form></section>' : '')+
       '<section class="panel"><h2>'+ (user.role==='teacher'?'등록한 퀴즈':'응시 가능한 퀴즈')+'</h2><div class="quiz-list">'+(data.quizzes.length ? data.quizzes.map((q)=>'<article class="quiz-card"><div><h3>'+esc(q.title)+'</h3><p>'+(q.questionCount??q.questions?.length??0)+'문항 · '+(q.shuffleChoices?'보기 섞기 · ':'')+(q.shuffleQuestions?'유형별 문항 섞기 · ':'')+(q.timeLimitMinutes?q.timeLimitMinutes+'분':'시간 제한 없음')+' · '+(q.requiresCode?'입장 코드 필요 · ':'코드 없이 입장 · ')+({hidden:'비공개',open:'응시 중',closed:'종료'}[q.status]||q.status)+'</p></div><div class="actions"><button type="button" data-open="'+esc(q.id)+'">'+(user.role==='teacher'?'미리보기·결과 보기':'응시하기')+'</button>'+(user.role==='teacher'?'<select aria-label="'+esc(q.title)+' 운영 상태" data-status="'+esc(q.id)+'"><option value="hidden"'+(q.status==='hidden'?' selected':'')+'>비공개</option><option value="open"'+(q.status==='open'?' selected':'')+'>응시 중</option><option value="closed"'+(q.status==='closed'?' selected':'')+'>종료</option></select>':'')+'</div></article>').join(''):'<p class="hint">아직 공개된 퀴즈가 없습니다.</p>')+'</div></section>';
-    if(user.role==='teacher' && mode!=='results'){
+    if(user.role==='teacher' && (mode!=='results'||editing)){
       const holder=main.querySelector('#quiz-questions');
       const renumber=()=>[...holder.children].forEach((card,i)=>card.querySelector('.quiz-editor-head strong').textContent='문제 '+(i+1));
-      const append=(type)=>{const card=questionCard(holder.children.length+1,type);holder.append(card);bindPromptEditor(card,message,pendingUploads);bindChoiceOptionImages(card,message,pendingUploads);};
-      main.querySelectorAll('[data-add-kind]').forEach((button)=>button.onclick=()=>append(button.dataset.addKind));append('choice');
+      const append=(type,q)=>{const card=questionCard(holder.children.length+1,type);holder.append(card);if(q)fillQuestionCard(card,q,esc);bindPromptEditor(card,message,pendingUploads);bindChoiceOptionImages(card,message,pendingUploads);};
+      main.querySelectorAll('[data-add-kind]').forEach((button)=>button.onclick=()=>append(button.dataset.addKind));
+      if(editing){const form=main.querySelector('#quiz-create');form.elements.title.value=editing.title;form.elements.timeLimitMinutes.value=editing.timeLimitMinutes||0;form.elements.shuffleChoices.checked=!!editing.shuffleChoices;form.elements.shuffleQuestions.checked=!!editing.shuffleQuestions;editing.questions.forEach((q)=>append(q.type,q));main.querySelector('#quiz-edit-cancel').onclick=()=>showResults(editing.id);}else append('choice');
       holder.onclick=(e)=>{const card=e.target.closest('.quiz-editor-card');if(!card)return;
         if(e.target.closest('[data-add-option]'))addOption(card);
         if(e.target.closest('[data-remove-option]')){const row=e.target.closest('.quiz-option-row'),wasCorrect=row.querySelector('.quiz-correct input')?.checked;row.remove();renumberOptions(card);if(wasCorrect)card.querySelector('.quiz-correct input')?.click();}if(e.target.closest('[data-move-option]')){const row=e.target.closest('.quiz-option-row'),direction=e.target.closest('[data-move-option]').dataset.moveOption,target=direction==='up'?row.previousElementSibling:row.nextElementSibling;if(target){if(direction==='up')target.before(row);else target.after(row);renumberOptions(card);}}
@@ -172,7 +193,9 @@ export async function renderQuiz({main,api,user,esc,mode='full'}) {
       };
       main.querySelector('#quiz-create').onsubmit=async(e)=>{e.preventDefault();const button=e.submitter;button.disabled=true;try{
         await Promise.all([...pendingUploads]);if(holder.querySelector('[data-upload-error]:not([data-upload-error=""])'))throw new Error('문제 이미지 업로드 실패를 확인하세요.');const rows=[...holder.children].map(collect);
-        await api('quiz.create',{title:e.target.elements.title.value,timeLimitMinutes:Number(e.target.elements.timeLimitMinutes.value),accessCode:e.target.elements.accessCode.value,shuffleChoices:e.target.elements.shuffleChoices.checked,shuffleQuestions:e.target.elements.shuffleQuestions.checked,questions:rows});await list();message('퀴즈를 비공개로 저장했습니다. 운영 상태를 응시 중으로 바꾸면 학생에게 공개됩니다.');
+        const payload={title:e.target.elements.title.value,timeLimitMinutes:Number(e.target.elements.timeLimitMinutes.value),accessCode:e.target.elements.accessCode.value,shuffleChoices:e.target.elements.shuffleChoices.checked,shuffleQuestions:e.target.elements.shuffleQuestions.checked,questions:rows};
+        if(editing){await api('quiz.update',{...payload,id:editing.id,version:editing.version,accessCodeAction:e.target.elements.accessCodeAction.value});await showResults(editing.id);message('퀴즈 수정 내용을 저장했습니다.');}
+        else {await api('quiz.create',payload);await list();message('퀴즈를 비공개로 저장했습니다. 운영 상태를 응시 중으로 바꾸면 학생에게 공개됩니다.');}
       }catch(err){message(err.message);}finally{button.disabled=false;}};
     }
     main.querySelectorAll('[data-open]').forEach((b)=>b.onclick=()=>user.role==='teacher'?showResults(b.dataset.open):openStudentQuiz(data.quizzes.find((q)=>q.id===b.dataset.open)));
@@ -223,6 +246,13 @@ export async function renderQuiz({main,api,user,esc,mode='full'}) {
     main.innerHTML=(mode==='results'?'':heading)+'<div class="actions"><button id="quiz-back">퀴즈 목록으로</button></div><p id="quiz-message" role="status"></p><section class="panel"><h2>'+esc(results.quiz.title)+'</h2><p class="hint">'+qs.length+'문항 · 원점수 만점 '+(results.quiz.rawMax??qs.reduce((n,q)=>n+q.points,0))+'점 · '+(results.quiz.requiresCode?'입장 코드 필요':'코드 없이 입장')+' · '+({hidden:'비공개',open:'응시 중',closed:'종료'}[results.quiz.status]||results.quiz.status)+'</p><form id="quiz-conversion" class="quiz-conversion"><label>변환 점수 만점 (0 = 사용 안 함)<input name="convertedMax" type="number" min="0" max="1000" step="0.01" value="'+(results.quiz.convertedMax||0)+'" required></label><button type="submit">변환 기준 저장</button><p class="hint">학생 원점수 ÷ 원점수 만점 × 변환 만점, 소수 둘째 자리 반올림. 원점수와 기존 채점은 유지됩니다.</p></form><div class="actions"><button type="button" id="quiz-preview">학생 화면 미리보기</button><button type="button" id="quiz-overview">전체 문제 보기</button></div><h3>제출 현황</h3>'+(results.attempts.length?results.attempts.map((a)=>'<article class="quiz-card"><div><h3>'+esc(a.student)+'</h3><p>'+({draft:'작성 중',submitted:'채점 대기',graded:'채점 완료'}[a.status]||a.status)+(a.status==='draft'?' · 임시 답안 저장 중':' · 원점수 '+a.rawScore+' / '+a.rawMax+(a.convertedScore!==null&&a.convertedScore!==undefined?' · 변환 '+a.convertedScore+' / '+a.convertedMax:''))+(a.retakeCount?' · 재응시 '+a.retakeCount+'회':'')+'</p></div><div class="actions"><button type="button" data-paper="'+esc(a.id)+'">시험지 보기</button><button type="button" data-grade="'+esc(a.id)+'">답안 채점·수정</button>'+(a.status!=='draft'?'<button type="button" data-retake="'+esc(a.id)+'">재응시 허용</button>':'')+'</div></article>'+(results.history?.[a.id]?.length?'<details><summary>이전 응시 기록 '+results.history[a.id].length+'건</summary>'+results.history[a.id].map((old)=>'<p>'+esc(old.archivedAt)+' · '+esc(old.status)+' · 원점수 '+Object.values(old.grading||{}).reduce((n,g)=>n+(Number(g.score)||0),0)+'점</p>').join('')+'</details>':'')).join(''):'<p class="hint">아직 제출한 학생이 없습니다.</p>')+'</section><section id="quiz-detail"></section>';
     main.querySelector('#quiz-back').onclick=list;
     const detail=main.querySelector('#quiz-detail');
+    const editButton=document.createElement('button');editButton.type='button';editButton.textContent='퀴즈 수정';main.querySelector('#quiz-preview').parentElement.prepend(editButton);
+    editButton.onclick=()=>{
+      if(!results.attempts.length){list(id);return;}
+      detail.innerHTML='<section class="panel"><h2>퀴즈 기본 정보 수정</h2><p class="hint">이미 학생 응시가 시작되어 문항·정답·제한 시간·섞기 설정은 변경할 수 없습니다. 기존 답안과 채점을 보호하기 위해 제목과 입장 코드만 수정할 수 있습니다.</p><form id="quiz-metadata" class="stack"><label>퀴즈 제목<input name="title" maxlength="120" value="'+esc(results.quiz.title)+'" required></label><label>입장 코드 변경<select name="accessCodeAction"><option value="keep">기존 코드 유지</option><option value="replace">새 코드로 변경</option><option value="remove">코드 제거</option></select></label><label>새 입장 코드<input name="accessCode" minlength="4" maxlength="32" autocomplete="off" placeholder="새 코드로 변경할 때만 입력"></label><button class="primary">기본 정보 저장</button></form></section>';
+      detail.querySelector('#quiz-metadata').onsubmit=async(e)=>{e.preventDefault();const button=e.submitter;button.disabled=true;try{await api('quiz.update',{id,version:results.quiz.version,scope:'metadata',title:e.target.elements.title.value,accessCodeAction:e.target.elements.accessCodeAction.value,accessCode:e.target.elements.accessCode.value});await showResults(id);message('퀴즈 기본 정보를 수정했습니다.');}catch(err){message(err.message);button.disabled=false;}};
+      detail.scrollIntoView({behavior:'smooth'});
+    };
     const previous=Object.entries(results.history||{}).flatMap(([attemptId,items])=>items.map((item)=>({student:results.attempts.find((a)=>a.id===attemptId)?.student||'학생',...item})));
     if(previous.length){const archive=document.createElement('section');archive.className='panel';archive.innerHTML='<h3>이전 응시 기록</h3><p class="hint">재응시 허용 전 제출 답안과 채점 결과를 보관합니다.</p>'+previous.map((old)=>'<details><summary>'+esc(old.student)+' · '+esc(old.archivedAt)+' · '+Object.values(old.grading||{}).reduce((n,g)=>n+(Number(g.score)||0),0)+'점</summary>'+qs.map((q,i)=>'<p><strong>'+(i+1)+'. '+esc(q.prompt)+'</strong><br>답안: '+(q.type==='choice'?renderChoiceAnswer(q,old.answers?.[q.id]):esc(old.answers?.[q.id]||'(미작성)'))+' · 점수 '+esc(old.grading?.[q.id]?.score??'미채점')+' / '+q.points+'</p>').join('')+'</details>').join('');detail.before(archive);}
     main.querySelector('#quiz-conversion').onsubmit=async(e)=>{e.preventDefault();const button=e.submitter;button.disabled=true;try{await api('quiz.conversion',{id,convertedMax:Number(e.target.elements.convertedMax.value)});await showResults(id);message('변환 점수 기준을 저장했습니다.');}catch(err){message(err.message);button.disabled=false;}};
