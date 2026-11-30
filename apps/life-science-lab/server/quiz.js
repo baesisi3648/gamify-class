@@ -4,15 +4,20 @@ const fail = (status, message) => { throw Object.assign(new Error(message), { st
 const parse = (value) => JSON.parse(value || '[]');
 const clean = (value) => String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, '').toLocaleLowerCase('ko');
 const imageIdPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const rawMaximum=(quiz)=>parse(quiz.questions).reduce((total,q)=>total+q.points,0);
+const scoreSummary=(quiz,grading)=>{
+  const rawMax=rawMaximum(quiz),rawScore=Object.values(grading||{}).reduce((total,item)=>total+(Number(item?.score)||0),0);
+  return {rawScore,rawMax,convertedScore:quiz.convertedMax>0?Math.round(rawScore/rawMax*quiz.convertedMax*100)/100:null,convertedMax:Number(quiz.convertedMax)||0};
+};
 const quizRow = (row, teacher = false, attemptId = '') => row && ({ id:row.id, title:row.title, status:row.status, timeLimitMinutes:row.timeLimitMinutes||0,
-  shuffleChoices:!!row.shuffleChoices,shuffleQuestions:!!row.shuffleQuestions,requiresCode:!!row.accessCodeHash,questionCount:parse(row.questions).length,
+  shuffleChoices:!!row.shuffleChoices,shuffleQuestions:!!row.shuffleQuestions,requiresCode:!!row.accessCodeHash,questionCount:parse(row.questions).length,rawMax:rawMaximum(row),convertedMax:Number(row.convertedMax)||0,
   questions:teacher ? parse(row.questions) : studentQuestionOrder(parse(row.questions).map((q) => ({id:q.id,type:q.type,prompt:q.prompt,promptParts:q.promptParts,points:q.points,hint:q.hint||'',
     choices:q.type==='choice'?q.choices:undefined,choiceImages:q.type==='choice'?q.choiceImages:undefined,
     pairs:q.type==='match'?q.pairs.map((v)=>v.left):undefined,
     options:q.type==='match'?q.pairs.map((v)=>v.right).reverse():q.type==='order'?[...q.items].reverse():undefined})),{shuffleChoices:!!row.shuffleChoices,shuffleQuestions:!!row.shuffleQuestions},attemptId),
   updatedAt:row.updatedAt });
 const attemptRow = (row, teacher = false) => row && ({ id:row.id, quizId:row.quizId, studentId:teacher ? row.studentId : undefined,
-  answers:parse(row.answers), status:row.status, version:row.version, updatedAt:row.updatedAt, deadlineAt:row.deadlineAt||null,
+  answers:parse(row.answers), status:row.status, version:row.version, updatedAt:row.updatedAt, deadlineAt:row.deadlineAt||null,retakeCount:row.retakeCount||0,
   grading:teacher || row.status === 'graded' ? parse(row.grading) : undefined });
 const question = (raw) => {
   const type=String(raw.type||'');
@@ -49,6 +54,17 @@ function automatic(q,answer) {
       values.every((v,i)=>clean(v)===clean(q.type==='match'?q.pairs[i].right:q.items[i])); } catch {correct=false;}
   } else correct=q.accepted.some((v)=>q.strict?String(v).normalize('NFKC').trim()===String(answer).normalize('NFKC').trim():clean(v)===clean(answer));
   return {score:correct?q.points:0,source:'automatic',feedback:''};
+}
+function teacherAnswer(q,value) {
+  const answer=String(value??'');
+  if(answer.length>4000) fail(400,'답안은 문항당 4,000자까지 입력하세요.');
+  if(q.type==='choice' && answer && (!/^\d+$/.test(answer)||Number(answer)>=q.choices.length)) fail(400,'선택형 답안을 확인하세요.');
+  if(q.type==='ox' && answer && !['O','X'].includes(answer)) fail(400,'O/X 답안을 확인하세요.');
+  if(['match','order'].includes(q.type) && answer){
+    let values;try{values=JSON.parse(answer);}catch{fail(400,'짝·순서 답안 형식을 확인하세요.');}
+    if(!Array.isArray(values)||values.length!==(q.type==='match'?q.pairs:q.items).length||values.some((v)=>typeof v!=='string'||v.length>300))fail(400,'짝·순서 답안 개수를 확인하세요.');
+  }
+  return answer;
 }
 async function getQuiz(db,id,groupId) {
   const row=await db.prepare('SELECT * FROM LabQuizzes WHERE id = ? AND groupId = ?').bind(id,groupId).first();
@@ -96,7 +112,17 @@ export async function handleQuiz(action,p,user,env) {
       await db.prepare('INSERT OR IGNORE INTO LabQuizAttempts (id,quizId,groupId,studentId,answers,grading,status,version,createdAt,updatedAt,deadlineAt) VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),quiz.id,groupId,user.id,'{}','{}','draft',1,now,now,deadlineAt).run();
       attempt=await getAttempt(db,quiz.id,user);
     }
-    return {quiz:quizRow(quiz,false,attempt?.id),attempt:attemptRow(await finishExpired(db,quiz,attempt))};
+    if(attempt?.status==='draft' && quiz.timeLimitMinutes && !attempt.deadlineAt && quiz.status==='open'){
+      const deadlineAt=new Date(Date.now()+quiz.timeLimitMinutes*60000).toISOString();
+      await db.prepare("UPDATE LabQuizAttempts SET deadlineAt=? WHERE id=? AND status='draft' AND deadlineAt IS NULL").bind(deadlineAt,attempt.id).run();
+      attempt=await getAttempt(db,quiz.id,user);
+    }
+    attempt=await finishExpired(db,quiz,attempt);
+    if(attempt?.status!=='draft'){
+      const summary=attemptRow(attempt),scores=attempt.status==='graded'?scoreSummary(quiz,summary.grading):null;
+      return {locked:true,quiz:{id:quiz.id,title:quiz.title,status:quiz.status},attempt:{id:summary.id,status:summary.status,...(scores||{})}};
+    }
+    return {quiz:quizRow(quiz,false,attempt?.id),attempt:attemptRow(attempt)};
   }
   if(action==='quiz.save' || action==='quiz.submit') {
     if(teacher) fail(403,'학생 전용 요청입니다.');
@@ -136,23 +162,45 @@ export async function handleQuiz(action,p,user,env) {
     await db.prepare('UPDATE LabQuizzes SET status=?,updatedAt=? WHERE id=? AND groupId=?').bind(p.status,new Date().toISOString(),quiz.id,groupId).run();
     return {ok:true};
   }
+  if(action==='quiz.conversion') {
+    const quiz=await getQuiz(db,String(p.id||''),groupId),convertedMax=Number(p.convertedMax);
+    if(!Number.isFinite(convertedMax)||convertedMax<0||convertedMax>1000||Math.abs(convertedMax*100-Math.round(convertedMax*100))>1e-8)fail(400,'변환 만점은 0~1,000점이며 소수 둘째 자리까지 설정할 수 있습니다.');
+    await db.prepare('UPDATE LabQuizzes SET convertedMax=?,updatedAt=? WHERE id=? AND groupId=?').bind(convertedMax,new Date().toISOString(),quiz.id,groupId).run();
+    return {rawMax:rawMaximum(quiz),convertedMax};
+  }
   if(action==='quiz.results') {
     const quiz=await getQuiz(db,String(p.id||''),groupId);
     const {results}=await db.prepare('SELECT a.*,s.data AS studentData FROM LabQuizAttempts a LEFT JOIN Students s ON s.id=a.studentId WHERE a.quizId=? AND a.groupId=? ORDER BY a.updatedAt DESC').bind(quiz.id,groupId).all();
-    const attempts=await Promise.all(results.map(async(r)=>({...attemptRow(await finishExpired(db,quiz,r),true),student:JSON.parse(r.studentData||'{}').name||r.studentId})));
-    return {quiz:quizRow(quiz,true),previewQuiz:quizRow(quiz,false,'teacher-preview'),attempts};
+    const attempts=await Promise.all(results.map(async(r)=>{const row=attemptRow(await finishExpired(db,quiz,r),true);return {...row,...(row.status==='draft'?{}:scoreSummary(quiz,row.grading)),student:JSON.parse(r.studentData||'{}').name||r.studentId};}));
+    const {results:older}=await db.prepare('SELECT attemptId,snapshot,createdAt FROM LabQuizAttemptHistory WHERE groupId=? AND quizId=? ORDER BY createdAt DESC').bind(groupId,quiz.id).all();
+    const history=Object.groupBy(older.map((row)=>({attemptId:row.attemptId,...JSON.parse(row.snapshot),archivedAt:row.createdAt})),(row)=>row.attemptId);
+    return {quiz:quizRow(quiz,true),previewQuiz:quizRow(quiz,false,'teacher-preview'),attempts,history};
+  }
+  if(action==='quiz.retake') {
+    const row=await db.prepare('SELECT a.* FROM LabQuizAttempts a JOIN LabQuizzes q ON q.id=a.quizId WHERE a.id=? AND a.groupId=? AND q.groupId=?').bind(String(p.id||''),groupId,groupId).first();
+    if(!row||row.status==='draft')fail(409,'제출이 끝난 학생만 재응시를 허용할 수 있습니다.');
+    if(row.version!==Number(p.version))fail(409,'응시 기록이 변경됐습니다. 다시 불러오세요.');
+    const now=new Date().toISOString(),snapshot=JSON.stringify({answers:parse(row.answers),grading:parse(row.grading),status:row.status,updatedAt:row.updatedAt,retakeCount:row.retakeCount||0});
+    await db.batch([
+      db.prepare('INSERT INTO LabQuizAttemptHistory (id,attemptId,quizId,groupId,studentId,version,snapshot,createdAt) SELECT ?,id,quizId,groupId,studentId,version,?,? FROM LabQuizAttempts WHERE id=? AND groupId=? AND version=? AND status IN (\'submitted\',\'graded\')').bind(crypto.randomUUID(),snapshot,now,row.id,groupId,row.version),
+      db.prepare("UPDATE LabQuizAttempts SET answers='{}',grading='{}',status='draft',version=version+1,updatedAt=?,deadlineAt=NULL,retakeCount=retakeCount+1 WHERE id=? AND groupId=? AND version=? AND status IN ('submitted','graded')").bind(now,row.id,groupId,row.version)
+    ]);
+    const updated=await db.prepare('SELECT version,status FROM LabQuizAttempts WHERE id=?').bind(row.id).first();
+    if(updated?.version!==row.version+1||updated.status!=='draft')fail(409,'응시 기록이 변경됐습니다. 다시 불러오세요.');
+    return {ok:true};
   }
   if(action==='quiz.grade') {
     const row=await db.prepare('SELECT a.* FROM LabQuizAttempts a JOIN LabQuizzes q ON q.id=a.quizId WHERE a.id=? AND a.groupId=? AND q.groupId=?').bind(String(p.id||''),groupId,groupId).first();
     if(!row || row.status==='draft') fail(404,'제출한 답안을 찾을 수 없습니다.');
     if(row.version!==Number(p.version)) fail(409,'답안이 변경됐습니다. 다시 불러오세요.');
-    const quiz=await getQuiz(db,row.quizId,groupId), current=parse(row.grading), scores=p.scores||{};
+    const quiz=await getQuiz(db,row.quizId,groupId), current=parse(row.grading), scores=p.scores||{},answers=parse(row.answers);
     for(const q of parse(quiz.questions)) {
       const value=Number(scores[q.id]);
       if(!Number.isFinite(value)||value<0||value>q.points) fail(400,'각 문항의 점수를 0점부터 배점 사이로 입력하세요.');
+      if(p.answers && Object.hasOwn(p.answers,q.id))answers[q.id]=teacherAnswer(q,p.answers[q.id]);
       current[q.id]={score:value,source:'teacher',feedback:String(p.feedback?.[q.id]||'').slice(0,2000)};
     }
-    const result=await db.prepare('UPDATE LabQuizAttempts SET grading=?,status=?,version=version+1,updatedAt=? WHERE id=? AND version=?').bind(JSON.stringify(current),'graded',new Date().toISOString(),row.id,row.version).run();
+    const result=await db.prepare('UPDATE LabQuizAttempts SET answers=?,grading=?,status=?,version=version+1,updatedAt=? WHERE id=? AND version=?').bind(JSON.stringify(answers),JSON.stringify(current),'graded',new Date().toISOString(),row.id,row.version).run();
     if(!result.meta.changes) fail(409,'채점 결과가 변경됐습니다. 다시 불러오세요.');
     return {ok:true};
   }
