@@ -651,6 +651,8 @@ function editPublication(id) {
 }
 document.addEventListener('click', async (e) => {
   const b=e.target.closest('button'); if(!b) return;
+  const page=location.hash.slice(1).split('/')[0];
+  if((page==='quiz' && main.contains(b)) || (page==='teacher' && state.adminTab==='quizzes' && $('#admin-content')?.contains(b)))return;
   try {
     if(b.dataset.nav) return;
     if(b.dataset.guide){const a=state.assessments.find((a)=>a.id===b.dataset.guide);dialog(a.title,'<p class="prose">'+esc(a.guide)+'</p><p>시작 '+date(a.startAt)+' / 마감 '+date(a.deadline)+'</p>'+a.fields.map((f,i)=>'<section class="preview-section"><h3>'+(i+1)+'. '+esc(f.title)+'</h3><p>'+esc(f.guide)+'</p></section>').join(''));return;}
