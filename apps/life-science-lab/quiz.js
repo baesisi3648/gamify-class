@@ -198,7 +198,7 @@ export async function renderQuiz({main,api,user,esc,mode='full'}) {
         else {await api('quiz.create',payload);await list();message('퀴즈를 비공개로 저장했습니다. 운영 상태를 응시 중으로 바꾸면 학생에게 공개됩니다.');}
       }catch(err){message(err.message);}finally{button.disabled=false;}};
     }
-    main.querySelectorAll('[data-open]').forEach((b)=>b.onclick=()=>user.role==='teacher'?showResults(b.dataset.open):openStudentQuiz(data.quizzes.find((q)=>q.id===b.dataset.open)));
+    main.querySelectorAll('[data-open]').forEach((b)=>b.onclick=(event)=>{event.stopPropagation();return user.role==='teacher'?showResults(b.dataset.open):openStudentQuiz(data.quizzes.find((q)=>q.id===b.dataset.open));});
     main.querySelectorAll('[data-status]').forEach((select)=>select.onchange=async()=>{try{await api('quiz.status',{id:select.dataset.status,status:select.value});await list();}catch(err){message(err.message);}});
   }
   const unlockedCodes=new Map();
