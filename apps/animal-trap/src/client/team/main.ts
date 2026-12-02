@@ -10,6 +10,7 @@ import type { PublicEvent, TeamView } from '../../game/views.ts';
 import { cellAt, colOf, draw, neighbors, OASIS, rowOf, TEAM_COLORS, TRAP_ICON, TRAP_NAME, zoneOf, type BoardModel } from '../shared/board.ts';
 import { MomentPlayer } from '../shared/moments.ts';
 import { call, command, Countdown, errText, live, mmss } from '../shared/net.ts';
+import { SoundPlayer } from '../shared/sound.ts';
 
 const ANIMALS = ['🐆 치타', '🐅 호랑이', '🦓 얼룩말', '🐎 말', '🦒 기린', '🦘 캥거루', '🐇 토끼', '🐢 거북이'];
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -106,6 +107,8 @@ let view: TeamView | null = null;
 let clock: Countdown | null = null;
 let canvas: HTMLCanvasElement | null = null;
 let moments = new MomentPlayer();
+const sounds = new SoundPlayer('animal-trap-team-sfx', .35);
+document.addEventListener('pointerdown', () => sounds.arm(), { once: true });
 const ui = { selectedTrap: null as number | null, pick: null as number | null, zoom: false, focus: null as number | null, reconMode: false, reconTL: null as number | null, bonusMode: null as 'teleport' | 'trap' | null, bonusCell: null as number | null, busy: false };
 let resetKey = '';
 let phaseKey = '';
@@ -147,13 +150,16 @@ function start(c: Creds) {
     code: c.code,
     hello: () => ({ role: 'team', team: c.team, pin: c.pin, token: c.token ?? '' }),
     onState: (v) => {
-      moments.update(v, performance.now());
+      const fresh = moments.update(v, performance.now());
       view = v; clock = Countdown.of(v);
       const key = [v.phase, v.round, v.step, v.me.controller, v.paused].join('|');
       if (key !== resetKey) { resetKey = key; ui.selectedTrap = null; ui.pick = null; ui.bonusMode = null; ui.bonusCell = null; if (v.phase === 'RUNNING' && v.step === 'MOVE_OPEN') { ui.zoom = true; ui.focus = null; } if (!reconOpen(v)) ui.reconMode = false; }
       render();
       const nextPhase = [v.phase, v.step, v.round].join(':');
-      if (nextPhase !== phaseKey) { phaseKey = nextPhase; showPhaseNotice(v); }
+      const phaseChanged = nextPhase !== phaseKey, hadPhase = !!phaseKey;
+      if (phaseChanged) { phaseKey = nextPhase; showPhaseNotice(v); }
+      const mine = fresh.filter((moment) => moment.team === v.me.team || moment.targetTeam === v.me.team);
+      if (mine.length) sounds.playMoments(mine); else if (phaseChanged && hadPhase) sounds.play('phase');
     },
     onStatus: (up) => { $('#banners').innerHTML = (up ? '' : '<div class="banner off" role="alert">연결이 끊겼어요. 다시 연결하는 중…</div>') + viewerBanner(); },
     onClosedForGood: (code) => { if (code === 4003) { $('#banners').innerHTML = '<div class="banner off" role="alert">이 판에 기기가 너무 많이 접속해 이 화면의 연결을 끊었어요. 새로 고치면 다시 연결돼요.</div>'; return; } forget(c.code); renderEntry('PIN이 바뀌었거나 입장 정보가 맞지 않아요. 선생님께 PIN을 다시 받아 주세요.'); }
@@ -193,7 +199,7 @@ function tickClock() {
   const m = document.getElementById('mainClock'); if (m) m.textContent = mmss(clock.mainLeft());
   const p = document.getElementById('phaseClock'); const left = clock.phaseLeft(); if (p) p.textContent = left === null ? '' : mmss(left);
   const urgent = document.getElementById('urgentClock');
-  if (urgent) { const show = !view.paused && left !== null && left > 0 && left <= 10_000; urgent.hidden = !show; if (show) urgent.textContent = `⏰ ${Math.ceil(left! / 1000)}초 남았어요`; }
+  if (urgent) { const show = !view.paused && left !== null && left > 0 && left <= 10_000; urgent.hidden = !show; if (show) { const sec = Math.ceil(left! / 1000); urgent.textContent = `⏰ ${sec}초 남았어요`; sounds.tick(`${view.phase}:${view.round}:${view.step}:${sec}`, sec); } }
 }
 
 function showPhaseNotice(v: TeamView) {
@@ -304,7 +310,9 @@ function render() {
   if (me.status.confusedLeft) chips.push(`<span class="chip bad">🌫️ 혼란 ${me.status.confusedLeft}라운드</span>`);
   if (me.oasisRank) chips.push(`<span class="chip">🌴 오아시스 ${me.oasisRank}등</span>`);
   if (v.me.reconAvailable) chips.push('<span class="chip">🔭 정찰권 1회</span>');
+  chips.push(`<button class="chip sound-toggle" id="teamSound" aria-pressed="${sounds.enabled}">${sounds.enabled ? '🔔 효과음 켜짐' : '🔕 효과음 켜기'}</button>`);
   $('#chips').innerHTML = chips.join('');
+  $('#teamSound').onclick = () => { sounds.toggle(); render(); };
   const zoomable = v.phase === 'RUNNING' || v.phase === 'TRAP_SETUP' || ui.reconMode;
   const zoomBtn = $('#zoom'); zoomBtn.hidden = !zoomable; if (!zoomable) ui.zoom = false;
   zoomBtn.textContent = ui.zoom ? '🗺 전체 지도' : '🔍 내 주변 확대';
@@ -520,11 +528,11 @@ function bindPanel(v: TeamView) {
     if (!view || !setupOpen(view)) return toast('지금은 확정할 수 없어요.'); // 대화상자가 열린 사이 바뀌었을 수 있다
     await send({ type: 'trapConfirm' });
   });
-  on('move', async () => { if (ui.pick === null || !view || !canMove(view)) return; const to = ui.pick; if (await send({ type: 'move', round: view.round, to })) ui.pick = null; render(); });
+  on('move', async () => { if (ui.pick === null || !view || !canMove(view)) return; const to = ui.pick; if (await send({ type: 'move', round: view.round, to })) { ui.pick = null; sounds.play('move'); } render(); });
   on('spin', async () => {
     if (!view || !canAct(view) || view.step !== 'QUESTION_OPEN' || view.me.question) return;
     const round = view.round;
-    showWheel();
+    showWheel(); sounds.play('spin');
     const result = await send({ type: 'spin', round }) as { points?: number } | null;
     if (!result || typeof result !== 'object' || typeof result.points !== 'number') { document.getElementById('wheelLayer')!.innerHTML = ''; return; }
     finishWheel(result.points);

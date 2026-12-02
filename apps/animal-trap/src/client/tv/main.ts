@@ -10,6 +10,7 @@ import { draw, TEAM_COLORS, type BoardModel } from '../shared/board.ts';
 import { MomentPlayer, type Moment } from '../shared/moments.ts';
 import { call, command, Countdown, errText, live, mmss } from '../shared/net.ts';
 import { qrSvg } from '../shared/qr.ts';
+import { SoundPlayer } from '../shared/sound.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
@@ -42,6 +43,8 @@ let hostSnapshot: TeacherView | null = null;
 let teacherQrVisibleUntil = 0;
 let teacherQrTimer: number | undefined;
 const moments = new MomentPlayer();
+const sounds = new SoundPlayer('animal-trap-tv-sfx', .55);
+document.addEventListener('pointerdown', () => sounds.arm(), { once: true });
 
 // 교사 화면에서 만든 판을 같은 브라우저의 TV 탭으로 열었을 때만 조작한다.
 // TV 열쇠만으로는 서버의 교사 명령을 실행할 수 없다.
@@ -182,9 +185,13 @@ function renderTools() {
   const t = document.getElementById('tools'); if (!t) return;
   t.innerHTML = `<button id="music" aria-pressed="${!bgm.paused}">${bgm.paused ? '🔈 음악 켜기' : '🔊 음악 끄기'}</button>
     <input id="vol" type="range" min="0" max="1" step="0.05" value="${bgm.volume}" aria-label="음악 크기">
+    <button id="sfx" aria-pressed="${sounds.enabled}">${sounds.enabled ? '🔔 효과음 켜짐' : '🔕 효과음 켜기'}</button>
+    <input id="sfxVol" type="range" min="0" max="1" step="0.05" value="${sounds.volume}" aria-label="효과음 크기" ${sounds.enabled ? '' : 'disabled'}>
     <button id="fs">${document.fullscreenElement ? '↙ 전체화면 끝' : '⛶ 전체화면'}</button>`;
   (document.getElementById('music') as HTMLButtonElement).onclick = toggleBgm;
   (document.getElementById('vol') as HTMLInputElement).oninput = (e) => { bgm.volume = Number((e.target as HTMLInputElement).value); };
+  (document.getElementById('sfx') as HTMLButtonElement).onclick = () => { sounds.toggle(); renderTools(); };
+  (document.getElementById('sfxVol') as HTMLInputElement).oninput = (e) => { sounds.setVolume(Number((e.target as HTMLInputElement).value)); };
   (document.getElementById('fs') as HTMLButtonElement).onclick = () => { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen().catch(() => {}); };
 }
 document.addEventListener('fullscreenchange', renderTools);
@@ -308,7 +315,7 @@ function tickClock() {
   const p = document.getElementById('phaseClock'); const l = clock.phaseLeft();
   if (p) { p.textContent = l === null ? idleText : mmss(l); p.classList.toggle('idle', l === null); }
   const urgent = document.getElementById('urgentClock');
-  if (urgent) { const show = !!view && !view.paused && l !== null && l > 0 && l <= 10_000; urgent.hidden = !show; if (show) urgent.textContent = `⏰ ${Math.ceil(l! / 1000)}초 남음`; }
+  if (urgent) { const show = !!view && !view.paused && l !== null && l > 0 && l <= 10_000; urgent.hidden = !show; if (show) { const sec = Math.ceil(l! / 1000); urgent.textContent = `⏰ ${sec}초 남음`; sounds.tick(`${view!.phase}:${view!.round}:${view!.step}:${sec}`, sec); } }
 }
 
 function boardModel(v: TvView): BoardModel {
@@ -325,7 +332,7 @@ else {
   live<TvView>({
     code: cred.code,
     hello: () => ({ role: 'tv', key: cred.key }),
-    onState: (v) => { const fresh = moments.update(v, performance.now()); const nextPhase = [v.phase,v.step,v.round].join(':'); view = v; clock = Countdown.of(v); render(); if (nextPhase !== lastPhaseKey) { lastPhaseKey = nextPhase; showPhaseNotice(v); } showMoments(fresh); if (hostPanel) void refreshHostPanel(); },
+    onState: (v) => { const fresh = moments.update(v, performance.now()); const nextPhase = [v.phase,v.step,v.round].join(':'); const phaseChanged = nextPhase !== lastPhaseKey, hadPhase = !!lastPhaseKey; view = v; clock = Countdown.of(v); render(); if (phaseChanged) { lastPhaseKey = nextPhase; showPhaseNotice(v); } showMoments(fresh); if (fresh.length) sounds.playMoments(fresh); else if (phaseChanged && hadPhase) sounds.play('phase'); if (hostPanel) void refreshHostPanel(); },
     onStatus: (up) => { $('#banners').innerHTML = up ? '' : '<div class="banner off">연결이 끊겼어요. 다시 연결하는 중…</div>'; },
     onClosedForGood: (code) => { if (code === 4003) { waitScreen('같은 판의 TV 화면이 너무 많이 열려 이 화면의 연결을 끊었어요. 새로 고치면 다시 연결돼요.'); return; } stopAll(); try { sessionStorage.removeItem(SS); } catch { /* */ } view = null; waitScreen('TV 열쇠가 바뀌었어요. 교사 화면에서 ‘TV 화면 열기’를 다시 눌러 주세요.'); }
   });

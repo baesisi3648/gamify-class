@@ -42,7 +42,7 @@ canvas.board { width: 100%; height: 100%; display: block; outline: .6vh solid #2
 .feed { margin: 0; padding: 0; display: grid; gap: .6vh; align-content: start; overflow: hidden; }
 .feed li { list-style: none; background: var(--bg2); border-radius: 1vh; padding: .6vh 1.2vh; font-size: 2vh; font-weight: 700; display: flex; justify-content: space-between; animation: pop .5s ease-out both; }
 @keyframes pop { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
-.tools { display: flex; gap: 1vh; justify-content: flex-end; align-items: center; }
+.tools { display: flex; flex-wrap: wrap; gap: 1vh; justify-content: flex-end; align-items: center; }
 .tools button { padding: .9vh 1.4vh; background: #fff; font-weight: 800; font-size: 1.8vh; box-shadow: var(--shadow); }
 .tools input { width: 14vh; }
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(15, 35, 20, .55); border-radius: 2vh; color: #fff; text-align: center; padding: 4vh; }
