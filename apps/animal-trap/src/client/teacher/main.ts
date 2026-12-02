@@ -404,5 +404,19 @@ function bind(v: TeacherView) {
 
 // ── 시작 ────────────────────────────────────────────────────
 const fromHash = location.hash.slice(1).toUpperCase();
-const savedMatch = savedGames().find((g) => g.code === fromHash);
-if (savedMatch) openGame(savedMatch); else renderHome();
+const teacherLink = /^([A-HJ-NP-Z2-9]{6})\.([A-Z2-9]{20,40})$/.exec(fromHash);
+if (teacherLink) {
+  // QR 링크의 열쇠는 브라우저 주소·방문 기록에서 즉시 지운 뒤 서버에서 검증한다.
+  history.replaceState(null, '', location.pathname + location.search);
+  app.innerHTML = '<p class="muted">교사 화면 연결을 확인하는 중…</p>';
+  const [_, code, hostKey] = teacherLink;
+  void call<TeacherView>(`/api/game/${code}/view`, { 'X-Host-Key': hostKey }, { role: 'teacher' }).then((response) => {
+    if (!response.ok) { renderHome(); toast('교사용 QR이 유효하지 않아요. TV에서 새로 열어 주세요.'); return; }
+    const g: Saved = { code, hostKey, title: response.data.title, createdAt: Date.now() };
+    remember(g);
+    openGame(g);
+  }).catch(() => { renderHome(); toast('교사 화면에 연결하지 못했어요. 다시 시도해 주세요.'); });
+} else {
+  const savedMatch = savedGames().find((g) => g.code === fromHash);
+  if (savedMatch) openGame(savedMatch); else renderHome();
+}

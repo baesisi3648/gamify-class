@@ -37,8 +37,10 @@ let noticeTimer: number | undefined;
 let momentTimer: number | undefined;
 let phaseNoticeTimer: number | undefined;
 let lastPhaseKey = '';
-let hostPanel: 'qr' | 'review' | null = null;
+let hostPanel: 'qr' | 'review' | 'teacherQr' | null = null;
 let hostSnapshot: TeacherView | null = null;
+let teacherQrVisibleUntil = 0;
+let teacherQrTimer: number | undefined;
 const moments = new MomentPlayer();
 
 // 교사 화면에서 만든 판을 같은 브라우저의 TV 탭으로 열었을 때만 조작한다.
@@ -74,6 +76,7 @@ async function teacherCommand(cmd: Record<string, unknown>): Promise<boolean> {
 async function refreshHostPanel() {
   const v = view, key = v && hostKey(v.code);
   if (!v || !key || !hostPanel) return;
+  if (hostPanel === 'teacherQr') { renderHostPanel(); return; }
   const response = await call<TeacherView>(`/api/game/${v.code}/view`, {'X-Host-Key':key}, {role:'teacher'});
   if (view?.code !== v.code || !hostPanel) return;
   if (!response.ok) { notice(errText(response.error)); return; }
@@ -82,8 +85,23 @@ async function refreshHostPanel() {
 }
 
 function renderHostPanel() {
-  const root = document.getElementById('hostPanel'), v = hostSnapshot;
+  const root = document.getElementById('hostPanel');
   if (!root || !hostPanel) { if (root) root.innerHTML = ''; return; }
+  if (hostPanel === 'teacherQr') {
+    const current = view, key = current && hostKey(current.code);
+    if (!current || !key) { root.innerHTML = ''; return; }
+    const visible = Date.now() < teacherQrVisibleUntil;
+    root.innerHTML = `<div class="host-backdrop" role="dialog" aria-modal="true" aria-label="교사용 QR"><div class="host-card teacher-qr-card"><div class="host-head"><strong>교사용 휴대폰 접속</strong><button id="hostClose" aria-label="닫기">✕</button></div><h2>📱 교사 화면 QR</h2><p>선생님 휴대폰으로 스캔하면 이 판의 교사 화면이 열립니다. 화면을 확인할 때만 QR을 보여 주세요.</p><div class="teacher-qr-frame">${visible ? qrSvg(`${location.origin}/teacher#${current.code}.${key}`, 5) : '<div class="teacher-qr-locked" aria-label="교사용 QR 가림">🔒<span>QR 가림</span></div>'}</div><button id="teacherQrToggle" class="teacher-qr-toggle">${visible ? '🔒 지금 가리기' : '👁 QR 20초 표시'}</button><p class="teacher-qr-hint">이 QR을 스캔한 기기는 교사 권한을 갖습니다. 학생에게 보여주지 마세요.</p></div></div>`;
+    root.querySelector<HTMLButtonElement>('#hostClose')!.onclick = () => { clearTimeout(teacherQrTimer); teacherQrVisibleUntil = 0; hostPanel = null; renderHostPanel(); };
+    root.querySelector<HTMLButtonElement>('#teacherQrToggle')!.onclick = () => {
+      clearTimeout(teacherQrTimer);
+      teacherQrVisibleUntil = visible ? 0 : Date.now() + 20_000;
+      renderHostPanel();
+      if (teacherQrVisibleUntil) teacherQrTimer = window.setTimeout(() => { teacherQrVisibleUntil = 0; renderHostPanel(); }, 20_000);
+    };
+    return;
+  }
+  const v = hostSnapshot;
   if (!v) { root.innerHTML = '<div class="host-backdrop"><div class="host-card">불러오는 중…</div></div>'; return; }
   const current = v.reviewDisplay.questionId;
   const questions = v.final?.questions ?? [];
@@ -128,6 +146,7 @@ function renderControls(v: TvView) {
     actions.push(button('🏆 순위 보기', { type: 'showRanking' }));
   }
   actions.push(button('📱 학생 QR 확인', {type:'localQr'}));
+  actions.push(button('🔒 교사용 QR', {type:'localTeacherQr'}));
   if (v.phase === 'FINISHED' || v.phase === 'REVIEW') actions.push(button('📖 복습 문제 선택', {type:'localReview'}));
   root.innerHTML = `<div class="control-title"><b>교사 진행</b><span>${v.phase === 'TRAP_SETUP' ? `설치 확정 ${v.teams.filter((team) => team.status.setupConfirmed).length}/${v.teams.length}` : '이 브라우저에서만 조작'}</span></div><div class="control-actions"></div><p id="controlNotice" class="control-notice" role="status" hidden></p>`;
   const list = root.querySelector('.control-actions')!;
@@ -135,9 +154,13 @@ function renderControls(v: TvView) {
     const el = document.createElement('button');
     el.textContent = action.label;
     el.className = action.danger ? 'danger' : '';
-    el.disabled = controlBusy || (action.cmd.type === 'draw' && v.teams.some((team) => team.animalId === null)) || (v.paused && !['resume', 'finish', 'localQr', 'localReview'].includes(String(action.cmd.type)));
+    el.disabled = controlBusy || (action.cmd.type === 'draw' && v.teams.some((team) => team.animalId === null)) || (v.paused && !['resume', 'finish', 'localQr', 'localReview', 'localTeacherQr'].includes(String(action.cmd.type)));
     el.onclick = () => {
-      if (action.cmd.type === 'localQr' || action.cmd.type === 'localReview') { hostPanel = action.cmd.type === 'localQr' ? 'qr' : 'review'; hostSnapshot = null; renderHostPanel(); void refreshHostPanel(); return; }
+      if (action.cmd.type === 'localQr' || action.cmd.type === 'localReview' || action.cmd.type === 'localTeacherQr') {
+        clearTimeout(teacherQrTimer); teacherQrVisibleUntil = 0;
+        hostPanel = action.cmd.type === 'localQr' ? 'qr' : action.cmd.type === 'localReview' ? 'review' : 'teacherQr';
+        hostSnapshot = null; renderHostPanel(); void refreshHostPanel(); return;
+      }
       if (action.danger && !confirm('게임을 지금 끝낼까요? 진행 중인 라운드는 취소됩니다.')) return;
       if (action.cmd.type === 'drawAuto' && !confirm('아직 동물을 고르지 않은 팀에 남은 동물을 무작위 배정하고 출발 자리도 추첨할까요? 이미 고른 팀의 동물은 유지됩니다.')) return;
       void teacherCommand(action.cmd);
