@@ -161,6 +161,7 @@ export function draw(canvas: HTMLCanvasElement, m: BoardModel, t = performance.n
     g.fillStyle = chosen ? 'rgba(255,255,255,.85)' : `rgba(255,255,255,${0.25 + 0.25 * pulse})`;
     g.beginPath(); g.roundRect(x + 2, y + 2, cs - 4, cs - 4, cs * 0.2); g.fill();
     g.strokeStyle = chosen ? '#1b3a8a' : 'rgba(27,58,138,.6)'; g.lineWidth = chosen ? 3 : 1.5; g.stroke();
+    if (chosen) { g.fillStyle = '#163b80'; g.font = `900 ${cs * .65}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('✓', x + cs / 2, y + cs / 2); }
   }
   // 동물 (같은 칸이면 나눠 앉힌다)
   const byCell = new Map<number, typeof m.animals>();

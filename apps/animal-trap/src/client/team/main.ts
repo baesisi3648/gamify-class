@@ -139,7 +139,7 @@ function start(c: Creds) {
     <div class="chips" id="chips"></div>
     <div class="board-bar"><span class="muted" id="boardHint"></span><span class="pan" id="pan"></span><button class="zoom" id="zoom" hidden>🔍 확대</button></div>
     <div class="board-wrap"><canvas class="board" id="board" role="img" aria-label="게임판"></canvas></div>
-    <section id="panel" class="actions"></section><div id="wheelLayer"></div><div id="phaseNotice" class="phase-notice" role="status" hidden></div><div id="urgentClock" class="urgent-clock" role="timer" hidden></div><div id="bonusDialog"></div>`;
+    <section id="panel" class="actions"></section><div id="moveDock" class="move-dock" role="status" hidden></div><div id="wheelLayer"></div><div id="phaseNotice" class="phase-notice" role="status" hidden></div><div id="urgentClock" class="urgent-clock" role="timer" hidden></div><div id="bonusDialog"></div>`;
   canvas = $('#board') as HTMLCanvasElement;
   canvas.addEventListener('click', onBoardClick);
   $('#zoom').onclick = () => { ui.zoom = !ui.zoom; ui.focus = null; render(); };
@@ -150,7 +150,7 @@ function start(c: Creds) {
       moments.update(v, performance.now());
       view = v; clock = Countdown.of(v);
       const key = [v.phase, v.round, v.step, v.me.controller, v.paused].join('|');
-      if (key !== resetKey) { resetKey = key; ui.selectedTrap = null; ui.pick = null; ui.bonusMode = null; ui.bonusCell = null; if (!reconOpen(v)) ui.reconMode = false; }
+      if (key !== resetKey) { resetKey = key; ui.selectedTrap = null; ui.pick = null; ui.bonusMode = null; ui.bonusCell = null; if (v.phase === 'RUNNING' && v.step === 'MOVE_OPEN') { ui.zoom = true; ui.focus = null; } if (!reconOpen(v)) ui.reconMode = false; }
       render();
       const nextPhase = [v.phase, v.step, v.round].join(':');
       if (nextPhase !== phaseKey) { phaseKey = nextPhase; showPhaseNotice(v); }
@@ -307,14 +307,26 @@ function render() {
   $('#chips').innerHTML = chips.join('');
   const zoomable = v.phase === 'RUNNING' || v.phase === 'TRAP_SETUP' || ui.reconMode;
   const zoomBtn = $('#zoom'); zoomBtn.hidden = !zoomable; if (!zoomable) ui.zoom = false;
-  zoomBtn.textContent = ui.zoom ? '🗺 전체' : '🔍 확대';
+  zoomBtn.textContent = ui.zoom ? '🗺 전체 지도' : '🔍 내 주변 확대';
   $('#pan').innerHTML = ui.zoom ? ['↑:-4:0', '↓:4:0', '←:0:-4', '→:0:4'].map((x) => { const [a, dr, dc] = x.split(':'); return `<button data-pan="${dr},${dc}" aria-label="확대 화면 옮기기 ${a}">${a}</button>`; }).join('') : '';
-  $('#boardHint').textContent = ui.zoom ? '' : v.phase === 'TRAP_SETUP' ? '반짝이는 칸이 우리 덫' : v.phase === 'RUNNING' ? '빨간 숫자 = 주변 덫 수' : '';
+  $('#boardHint').textContent = v.step === 'MOVE_OPEN' && v.phase === 'RUNNING' ? '밝은 칸을 터치해 이동할 곳을 고르세요' : ui.zoom ? '' : v.phase === 'TRAP_SETUP' ? '반짝이는 칸이 우리 덫' : v.phase === 'RUNNING' ? '빨간 숫자 = 주변 덫 수' : '';
   canvas.setAttribute('aria-label', `게임판. 우리 위치 ${myPos(v) === null ? '없음' : coord(myPos(v) as number)}`);
   $('#panel').innerHTML = panel(v);
+  renderMoveDock(v);
   bindPanel(v);
   renderBonusDialog(v);
   tickClock();
+}
+
+function renderMoveDock(v: TeamView) {
+  const dock = document.getElementById('moveDock'); if (!dock) return;
+  const show = v.phase === 'RUNNING' && v.step === 'MOVE_OPEN' && v.me.controller && !v.teams[v.me.team].status.moved && !v.teams[v.me.team].status.boundLeft && !ui.bonusMode && !ui.reconMode;
+  dock.hidden = !show;
+  app.classList.toggle('has-move-dock', show);
+  if (!show) { dock.innerHTML = ''; return; }
+  const chosen = ui.pick !== null && moveCandidates(v, myPos(v) as number).includes(ui.pick);
+  if (!chosen) ui.pick = null;
+  dock.innerHTML = `<div class="move-dock-copy"><small>${v.round}라운드 · 이동</small><b>${chosen ? `목적지 ${coord(ui.pick as number)}` : '이동할 밝은 칸을 선택하세요'}</b></div><button id="move" class="btn" ${chosen && canMove(v) ? '' : 'disabled'}>${chosen ? '✓ 이 칸으로 이동 확정' : '칸 선택 대기'}</button>`;
 }
 
 function renderBonusDialog(v: TeamView) {
@@ -429,8 +441,8 @@ function panel(v: TeamView): string {
       if (ui.reconMode) return reconPanel(v);
       if (me.status.boundLeft) return sensorCard(v) + `<div class="card"><h2>⛓️ 속박 중</h2><p class="muted" style="margin:0">이번 라운드는 제자리에 있어요.</p></div>` + bonusPanel(v) + recon;
       if (me.status.moved) return sensorCard(v) + `<div class="card"><h2>👣 이동 확정</h2><p class="muted" style="margin:0">다른 팀을 기다리는 중이에요.</p></div>` + bonusPanel(v) + recon;
-      return sensorCard(v) + `<div class="card"><h2>어디로 갈까요?</h2><p class="muted" style="margin:0 0 10px">${v.me.boostAvailable ? '반짝이는 3칸 이내에서 목적지를 고르세요.' : '반짝이는 8칸 중 하나를 고르세요.'} 시간 안에 안 누르면 제자리예요.</p>${v.me.controller ? movePad(v) : ''}</div>
-        ${v.me.controller ? `<button class="btn" id="move" ${ui.pick === null || !canMove(v) ? 'disabled' : ''}>${ui.pick === null ? '칸을 먼저 고르세요' : '이 칸으로 이동하기 (' + coord(ui.pick) + ')'}</button>` : ''}${bonusPanel(v)}${recon}`;
+      return sensorCard(v) + `<div class="card"><h2>어디로 갈까요?</h2><p class="muted" style="margin:0 0 10px">${v.me.boostAvailable ? '밝은 칸 중 최대 3칸 이내에서 고르세요.' : '내 동물 주변의 밝은 칸을 터치하세요.'} 방향 버튼으로도 고를 수 있어요. 시간 안에 확정하지 않으면 제자리예요.</p>${v.me.controller ? movePad(v) : ''}</div>
+        ${bonusPanel(v)}${recon}`;
     }
     if (v.step === 'QUESTION_OPEN') {
       const q = v.me.question;
@@ -537,8 +549,8 @@ function bindPanel(v: TeamView) {
   on('swapGo', async () => { if (view) await send({ type: 'swapScores', target: Number((document.getElementById('swapTarget') as HTMLSelectElement).value) }); });
   on('drainGo', async () => { if (view) await send({ type: 'drainScore', target: Number((document.getElementById('drainTarget') as HTMLSelectElement).value) }); });
   on('trapBonus', () => { ui.bonusMode = 'trap'; ui.bonusCell = null; render(); });
-  on('teleportBonus', () => { ui.bonusMode = 'teleport'; ui.bonusCell = null; render(); });
-  on('bonusCancel', () => { ui.bonusMode = null; ui.bonusCell = null; render(); });
+  on('teleportBonus', () => { ui.bonusMode = 'teleport'; ui.bonusCell = null; ui.zoom = false; render(); });
+  on('bonusCancel', () => { ui.bonusMode = null; ui.bonusCell = null; if (view?.step === 'MOVE_OPEN') { ui.zoom = true; ui.focus = null; } render(); });
   on('bonusAtGo', () => { ui.bonusCell = picked('bonusAt'); render(); });
   on('bonusGo', async () => {
     if (!view || ui.bonusCell === null || !ui.bonusMode) return;
