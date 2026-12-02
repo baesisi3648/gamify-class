@@ -33,9 +33,17 @@ export const isConfused = (team: TeamState, round: number): boolean => team.conf
 /** 이동 검증: 8방향 1칸, 보드 안. 속박 라운드면 불가 */
 export function validMove(committed: Committed, team: number, to: unknown, teleport = false): to is Cell {
   const t = committed.teams[team];
-  if (!t || !isCell(to) || to === t.pos || isBound(t, committed.round + 1)) return false;
+  if (!t || !isCell(to) || to === t.pos || isBound(t, committed.round + 1) || committed.puddles?.includes(to)) return false;
   if (teleport) return (t.bonusQueue ?? []).includes('teleport');
-  if (t.boostAvailable) return Math.max(Math.abs(rowOf(t.pos) - rowOf(to)), Math.abs(colOf(t.pos) - colOf(to))) <= 3;
+  if (t.boostAvailable) {
+    const blocked = new Set(committed.puddles ?? []), seen = new Set([t.pos]), queue = [{cell:t.pos,steps:0}];
+    for (let head = 0; head < queue.length; head++) {
+      const {cell,steps} = queue[head]; if (cell === to) return true;
+      if (steps === 3) continue;
+      for (const next of neighbors(cell)) if (!blocked.has(next) && !seen.has(next)) { seen.add(next); queue.push({cell:next,steps:steps+1}); }
+    }
+    return false;
+  }
   return isNeighbor(t.pos, to);
 }
 

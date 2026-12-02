@@ -1,14 +1,15 @@
 /**
- * tv/main.ts — 교실 TV 공용 화면 (DESIGN §8). 읽기 전용: 서버는 TV 열쇠로 어떤 쓰기 명령도 받지 않는다.
+ * tv/main.ts — 교실 TV 공용 화면 (DESIGN §8). TV 열쇠만으로는 교사 명령을 받지 않는다.
  *
  * TV 열쇠는 주소의 #해시(/tv#CODE.KEY)로만 받는다 — 해시는 서버로 전송되지 않는다(암호화는 아님).
  * 읽는 즉시 history.replaceState 로 주소창에서 지우고, 새로고침에 대비해 이 탭(sessionStorage)에만 둔다.
  * 게임 중에는 덫 위치가 없다(tvView 에 아예 실리지 않는다). 종료 후 교사가 공개하면 덫 지도가 온다.
  */
-import type { PublicEvent, TvView } from '../../game/views.ts';
+import type { PublicEvent, TeacherView, TvView } from '../../game/views.ts';
 import { draw, TEAM_COLORS, type BoardModel } from '../shared/board.ts';
 import { MomentPlayer, type Moment } from '../shared/moments.ts';
-import { command, Countdown, errText, live, mmss } from '../shared/net.ts';
+import { call, command, Countdown, errText, live, mmss } from '../shared/net.ts';
+import { qrSvg } from '../shared/qr.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
@@ -34,6 +35,10 @@ let stopAll: () => void = () => {};
 let controlBusy = false;
 let noticeTimer: number | undefined;
 let momentTimer: number | undefined;
+let phaseNoticeTimer: number | undefined;
+let lastPhaseKey = '';
+let hostPanel: 'qr' | 'review' | null = null;
+let hostSnapshot: TeacherView | null = null;
 const moments = new MomentPlayer();
 
 // 교사 화면에서 만든 판을 같은 브라우저의 TV 탭으로 열었을 때만 조작한다.
@@ -54,15 +59,47 @@ function notice(message: string) {
   noticeTimer = window.setTimeout(() => { box.hidden = true; }, 4500);
 }
 
-async function teacherCommand(cmd: Record<string, unknown>) {
-  if (controlBusy || !view) return;
+async function teacherCommand(cmd: Record<string, unknown>): Promise<boolean> {
+  if (controlBusy || !view) return false;
   const key = hostKey(view.code);
-  if (!key) return notice('교사 화면에서 이 판을 다시 열어 주세요.');
+  if (!key) { notice('교사 화면에서 이 판을 다시 열어 주세요.'); return false; }
   controlBusy = true; renderControls(view);
   const result = await command(`/api/game/${view.code}/teacher`, { 'X-Host-Key': key }, { cmd });
   controlBusy = false;
   if (view) renderControls(view);
   if (!result.ok) notice(errText(result.error));
+  return result.ok;
+}
+
+async function refreshHostPanel() {
+  const v = view, key = v && hostKey(v.code);
+  if (!v || !key || !hostPanel) return;
+  const response = await call<TeacherView>(`/api/game/${v.code}/view`, {'X-Host-Key':key}, {role:'teacher'});
+  if (view?.code !== v.code || !hostPanel) return;
+  if (!response.ok) { notice(errText(response.error)); return; }
+  hostSnapshot = response.data;
+  renderHostPanel();
+}
+
+function renderHostPanel() {
+  const root = document.getElementById('hostPanel'), v = hostSnapshot;
+  if (!root || !hostPanel) { if (root) root.innerHTML = ''; return; }
+  if (!v) { root.innerHTML = '<div class="host-backdrop"><div class="host-card">불러오는 중…</div></div>'; return; }
+  const current = v.reviewDisplay.questionId;
+  const questions = v.final?.questions ?? [];
+  const index = questions.findIndex((q) => q.id === current);
+  const content = hostPanel === 'qr'
+    ? `<h2>📱 학생별 입장 QR</h2><p>각 팀이 자기 QR을 찍고 PIN으로 입장합니다. PIN은 교사 화면에서만 확인하세요.</p><div class="host-qr-grid">${v.teams.map((team) => `<div class="host-qr"><b>${esc(team.teamName)}</b>${qrSvg(`${location.origin}/#${v.code}-${team.team}`, 3)}</div>`).join('')}</div>`
+    : `<h2>📖 문제 복습</h2><p>문제를 선택하면 TV에 정답과 해설이 바로 표시됩니다.</p><div class="host-review-actions"><button data-review-prev ${index <= 0 ? 'disabled' : ''}>← 이전 문제</button><button data-review-next ${index >= questions.length - 1 ? 'disabled' : ''}>다음 문제 →</button></div><div class="host-review-list">${questions.map((q,i) => `<button data-review-id="${esc(q.id)}" class="${q.id === current ? 'selected' : ''}"><b>${i + 1}. ${esc(q.text)}</b><small>${esc(q.level)} · ${q.id === current ? 'TV에 표시 중' : '정답 공개'}</small></button>`).join('') || '<p>이번 판에 나온 문제가 없습니다.</p>'}</div>`;
+  root.innerHTML = `<div class="host-backdrop ${hostPanel === 'review' ? 'host-review' : ''}" role="dialog" aria-modal="true" aria-label="교사 TV 도구"><div class="host-card"><div class="host-head"><strong>교사 TV 도구</strong><button id="hostClose" aria-label="닫기">✕</button></div>${content}</div></div>`;
+  root.querySelector<HTMLButtonElement>('#hostClose')!.onclick = () => { hostPanel = null; renderHostPanel(); };
+  const reveal = async (id: string) => {
+    if (view?.phase === 'FINISHED' && !(await teacherCommand({type:'review'}))) return;
+    if (await teacherCommand({type:'revealQuestion',questionId:id})) await refreshHostPanel();
+  };
+  root.querySelectorAll<HTMLButtonElement>('[data-review-id]').forEach((button) => button.onclick = () => void reveal(button.dataset.reviewId!));
+  root.querySelector<HTMLButtonElement>('[data-review-prev]')?.addEventListener('click', () => { if (index > 0) void reveal(questions[index - 1].id); });
+  root.querySelector<HTMLButtonElement>('[data-review-next]')?.addEventListener('click', () => { if (index + 1 < questions.length) void reveal(questions[index + 1].id); });
 }
 
 function renderControls(v: TvView) {
@@ -90,14 +127,17 @@ function renderControls(v: TvView) {
     actions.push(button(v.trapMap ? '🗺 덫 지도' : '🗺 덫 지도 공개', { type: 'revealTraps' }));
     actions.push(button('🏆 순위 보기', { type: 'showRanking' }));
   }
+  actions.push(button('📱 학생 QR 확인', {type:'localQr'}));
+  if (v.phase === 'FINISHED' || v.phase === 'REVIEW') actions.push(button('📖 복습 문제 선택', {type:'localReview'}));
   root.innerHTML = `<div class="control-title"><b>교사 진행</b><span>${v.phase === 'TRAP_SETUP' ? `설치 확정 ${v.teams.filter((team) => team.status.setupConfirmed).length}/${v.teams.length}` : '이 브라우저에서만 조작'}</span></div><div class="control-actions"></div><p id="controlNotice" class="control-notice" role="status" hidden></p>`;
   const list = root.querySelector('.control-actions')!;
   for (const action of actions) {
     const el = document.createElement('button');
     el.textContent = action.label;
     el.className = action.danger ? 'danger' : '';
-    el.disabled = controlBusy || (action.cmd.type === 'draw' && v.teams.some((team) => team.animalId === null)) || (v.paused && !['resume', 'finish'].includes(String(action.cmd.type)));
+    el.disabled = controlBusy || (action.cmd.type === 'draw' && v.teams.some((team) => team.animalId === null)) || (v.paused && !['resume', 'finish', 'localQr', 'localReview'].includes(String(action.cmd.type)));
     el.onclick = () => {
+      if (action.cmd.type === 'localQr' || action.cmd.type === 'localReview') { hostPanel = action.cmd.type === 'localQr' ? 'qr' : 'review'; hostSnapshot = null; renderHostPanel(); void refreshHostPanel(); return; }
       if (action.danger && !confirm('게임을 지금 끝낼까요? 진행 중인 라운드는 취소됩니다.')) return;
       if (action.cmd.type === 'drawAuto' && !confirm('아직 동물을 고르지 않은 팀에 남은 동물을 무작위 배정하고 출발 자리도 추첨할까요? 이미 고른 팀의 동물은 유지됩니다.')) return;
       void teacherCommand(action.cmd);
@@ -129,7 +169,7 @@ document.addEventListener('fullscreenchange', renderTools);
 function shell() {
   app.style.display = '';
   app.innerHTML = `
-    <div class="stage"><canvas class="board" id="board" role="img" aria-label="공용 게임판"></canvas><div id="impact" class="impact" aria-live="polite"></div><div id="overlay"></div></div>
+    <div class="stage"><canvas class="board" id="board" role="img" aria-label="공용 게임판"></canvas><div id="impact" class="impact" aria-live="polite"></div><div id="overlay"></div><div id="phaseNotice" class="phase-notice" role="status" hidden></div><div id="urgentClock" class="urgent-clock" role="timer" hidden></div></div>
     <aside class="side">
       <div class="title"><h1 id="title"></h1><span class="code" id="code"></span></div>
       <div class="clocks"><div class="card"><div class="lbl">남은 게임 시간</div><b id="mainClock">--:--</b></div><div class="card step" id="stepBox"><div class="lbl" id="stepLabel"></div><b id="phaseClock"></b></div></div>
@@ -137,12 +177,20 @@ function shell() {
       <section class="teacher-controls" id="teacherControls" aria-label="교사 진행 도구" hidden></section>
       <div class="tools" id="tools"></div>
     </aside>`;
+  app.insertAdjacentHTML('beforeend', '<div id="hostPanel"></div>');
   renderTools();
 }
 
 const STEP: Record<string, string> = { MOVE_OPEN: '이동 고르는 중', QUESTION_OPEN: '문제 풀이', ROUND_SUMMARY: '라운드 결과' };
 const PHASE: Record<string, string> = { LOBBY: '입장 대기', DRAWN: '출발 구역 추첨', TRAP_SETUP: '덫 설치 중', READY: '곧 시작', FINISHED: '게임 끝', REVIEW: '문제 복습' };
 const bonusName = (effect: string) => ({ swap: '점수 교환', drain: '상대 점수 감점', gain: '추가 점수', teleport: '순간이동', stride: '3칸 이동', trap: '추가 덫 설치' } as Record<string, string>)[effect] ?? '히든 보상';
+
+function showPhaseNotice(v: TvView) {
+  const box = document.getElementById('phaseNotice'); if (!box) return;
+  box.textContent = v.phase === 'RUNNING' ? `${v.round}라운드 · ${STEP[v.step ?? ''] ?? ''}` : PHASE[v.phase];
+  box.hidden = false; clearTimeout(phaseNoticeTimer);
+  phaseNoticeTimer = window.setTimeout(() => { box.hidden = true; }, 3500);
+}
 
 function showMoments(fresh: Moment[]) {
   const root = document.getElementById('impact'); if (!root || !fresh.length) return;
@@ -236,12 +284,14 @@ function tickClock() {
   const m = document.getElementById('mainClock'); if (m) m.textContent = mmss(clock.mainLeft());
   const p = document.getElementById('phaseClock'); const l = clock.phaseLeft();
   if (p) { p.textContent = l === null ? idleText : mmss(l); p.classList.toggle('idle', l === null); }
+  const urgent = document.getElementById('urgentClock');
+  if (urgent) { const show = !!view && !view.paused && l !== null && l > 0 && l <= 10_000; urgent.hidden = !show; if (show) urgent.textContent = `⏰ ${Math.ceil(l! / 1000)}초 남음`; }
 }
 
 function boardModel(v: TvView): BoardModel {
   // 이번 라운드에 움직인 동물은 반짝임으로 강조
   const moved = new Set(v.phase === 'RUNNING' && v.step !== 'MOVE_OPEN' ? v.events.filter((e) => e.type === 'move').map((e) => (e as { team: number }).team) : []);
-  return { animals: v.teams.map((t) => ({ team: t.team, emoji: t.animal.emoji, pos: t.pos, highlight: moved.has(t.team) })), zones: v.teams.map((t) => t.zone), trapMap: v.trapMap, revealedSpots: v.revealedSpots, visibleSpots: v.visibleSpots, effects: moments.effects(performance.now()) };
+  return { animals: v.teams.map((t) => ({ team: t.team, emoji: t.animal.emoji, pos: t.pos, highlight: moved.has(t.team) })), zones: v.teams.map((t) => t.zone), teamNames: v.teams.map((t) => t.teamName), puddles: v.puddles, trapMap: v.trapMap, revealedSpots: v.revealedSpots, visibleSpots: v.visibleSpots, effects: moments.effects(performance.now()) };
 }
 
 // ── 시작 ────────────────────────────────────────────────────
@@ -252,7 +302,7 @@ else {
   live<TvView>({
     code: cred.code,
     hello: () => ({ role: 'tv', key: cred.key }),
-    onState: (v) => { const fresh = moments.update(v, performance.now()); view = v; clock = Countdown.of(v); render(); showMoments(fresh); },
+    onState: (v) => { const fresh = moments.update(v, performance.now()); const nextPhase = [v.phase,v.step,v.round].join(':'); view = v; clock = Countdown.of(v); render(); if (nextPhase !== lastPhaseKey) { lastPhaseKey = nextPhase; showPhaseNotice(v); } showMoments(fresh); if (hostPanel) void refreshHostPanel(); },
     onStatus: (up) => { $('#banners').innerHTML = up ? '' : '<div class="banner off">연결이 끊겼어요. 다시 연결하는 중…</div>'; },
     onClosedForGood: (code) => { if (code === 4003) { waitScreen('같은 판의 TV 화면이 너무 많이 열려 이 화면의 연결을 끊었어요. 새로 고치면 다시 연결돼요.'); return; } stopAll(); try { sessionStorage.removeItem(SS); } catch { /* */ } view = null; waitScreen('TV 열쇠가 바뀌었어요. 교사 화면에서 ‘TV 화면 열기’를 다시 눌러 주세요.'); }
   });
@@ -262,5 +312,5 @@ else {
   const loop = (t: number) => { const c = document.getElementById('board') as HTMLCanvasElement | null; if (c && view && (!reduce.matches ? t - last > 80 : t - last > 1000)) { draw(c, boardModel(view), t); last = t; } raf = requestAnimationFrame(loop); };
   raf = requestAnimationFrame(loop);
   // 열쇠가 무효가 되면 음악·시계·그리기를 모두 멈춘다
-  stopAll = () => { bgm.pause(); clearInterval(timer); clearTimeout(momentTimer); cancelAnimationFrame(raf); };
+  stopAll = () => { bgm.pause(); clearInterval(timer); clearTimeout(momentTimer); clearTimeout(phaseNoticeTimer); cancelAnimationFrame(raf); };
 }

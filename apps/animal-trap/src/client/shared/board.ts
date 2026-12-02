@@ -27,6 +27,8 @@ export function neighbors(cell: number): number[] {
 export interface BoardModel {
   animals: { team: number; emoji: string; pos: number | null; highlight?: boolean }[];
   zones: (number | null)[];          // 팀 → 구역
+  teamNames?: string[];
+  puddles?: number[];
   myTeam?: number;
   myTraps?: { id: number; cell: number; type: string; active: boolean }[];
   selectedTrap?: number | null;
@@ -88,8 +90,11 @@ export function draw(canvas: HTMLCanvasElement, m: BoardModel, t = performance.n
     g.fillStyle = 'rgba(19,57,31,.20)'; g.fillRect(x + 3, y + cs * 2 - 2, cs * 2 - 4, Math.max(2, cs * .08));
     g.strokeStyle = team < 0 ? 'rgba(40,70,30,.55)' : TEAM_COLORS[team]; g.lineWidth = Math.max(1.5, cs * .065);
     g.strokeRect(x + 2, y + 2, cs * 2 - 4, cs * 2 - 4);
-    if (team >= 0 && cs >= 24) { g.fillStyle = '#fffaf0'; g.beginPath(); g.roundRect(x + cs * .12, y + cs * .12, cs * .58, cs * .35, cs * .1); g.fill();
-      g.fillStyle = '#23462b'; g.font = `800 ${cs * .22}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('출발', x + cs * .41, y + cs * .30); }
+    if (team >= 0 && cs >= 18) {
+      const name = (m.teamNames?.[team] ?? `${team + 1}팀`).slice(0, 10);
+      g.fillStyle = 'rgba(255,250,235,.82)'; g.beginPath(); g.roundRect(x + cs * .12, y + cs * .12, cs * 1.76, cs * .52, cs * .15); g.fill();
+      g.fillStyle = '#23462b'; g.font = `800 ${cs * .34}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, x + cs, y + cs * .39, cs * 1.62);
+    }
   });
   // 오아시스
   { const [x, y] = xy(OASIS[0]); const cx = x + cs, cy = y + cs;
@@ -104,6 +109,16 @@ export function draw(canvas: HTMLCanvasElement, m: BoardModel, t = performance.n
   // 격자선
   g.strokeStyle = 'rgba(26,72,37,.27)'; g.lineWidth = Math.max(.8, cs * .018);
   for (let i = 0; i <= v.n; i++) { g.beginPath(); g.moveTo(i * cs, 0); g.lineTo(i * cs, css); g.moveTo(0, i * cs); g.lineTo(css, i * cs); g.stroke(); }
+  // 판마다 달라지는 통과 불가 웅덩이
+  for (const cell of m.puddles ?? []) if (visible(cell)) {
+    const [x, y] = xy(cell), cx = x + cs / 2, cy = y + cs / 2;
+    g.fillStyle = '#526b50'; g.beginPath(); g.roundRect(x + cs * .04, y + cs * .08, cs * .92, cs * .85, cs * .28); g.fill();
+    const water = g.createRadialGradient(cx - cs * .2, cy - cs * .23, cs * .05, cx, cy, cs * .6);
+    water.addColorStop(0, '#8ed5d2'); water.addColorStop(.55, '#3b8896'); water.addColorStop(1, '#255d76');
+    g.fillStyle = water; g.beginPath(); g.roundRect(x + cs * .09, y + cs * .1, cs * .82, cs * .7, cs * .27); g.fill();
+    g.strokeStyle = 'rgba(207,248,246,.8)'; g.lineWidth = Math.max(1, cs * .035);
+    g.beginPath(); g.ellipse(cx - cs * .1, cy - cs * .13, cs * .24, cs * .1, -.2, 0, Math.PI * 1.2); g.stroke();
+  }
   // 방문 흔적
   for (const cell of m.visited ?? []) if (visible(cell)) { const [x, y] = xy(cell); g.fillStyle = 'rgba(255,255,230,.28)'; g.fillRect(x + 2, y + 2, cs - 4, cs - 4); }
   // 정찰 결과

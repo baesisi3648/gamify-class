@@ -1,4 +1,4 @@
-/** 히든 스팟은 판마다 12곳. 4개 구역에 3곳씩 두고, 효과 6종을 2개씩 섞는다. */
+/** 히든 스팟은 판마다 20곳. 효과는 밟기 전까지 공개하지 않는다. */
 import { CELLS, OASIS, ZONES, colOf, rowOf } from './board.ts';
 import type { Cell } from './board.ts';
 import { shuffle } from './rng.ts';
@@ -12,17 +12,18 @@ export interface HiddenSpot { cell: Cell; effect: HiddenEffect; claimedBy: numbe
 export const HIDDEN_GAIN = 8;
 export const HIDDEN_DRAIN = -10;
 
-export function placeHiddenSpots(rng: () => number, traps: readonly Trap[]): HiddenSpot[] {
-  const blocked = new Set(traps.map((trap) => trap.cell));
+export function placeHiddenSpots(rng: () => number, traps: readonly Trap[], puddles: readonly Cell[] = []): HiddenSpot[] {
+  const blocked = new Set([...traps.map((trap) => trap.cell), ...puddles]);
   const protectedCells = [...OASIS, ...ZONES.flat()];
   const cells = [...Array(CELLS).keys()].filter((cell) => !blocked.has(cell) && protectedCells.every((safe) =>
     Math.max(Math.abs(rowOf(cell) - rowOf(safe)), Math.abs(colOf(cell) - colOf(safe))) > 1));
   const spots: Cell[] = [];
   for (let quadrant = 0; quadrant < 4; quadrant++) {
     const candidates = cells.filter((cell) => (rowOf(cell) >= 8 ? 2 : 0) + (colOf(cell) >= 8 ? 1 : 0) === quadrant);
-    spots.push(...shuffle(rng, candidates).slice(0, 3));
+    spots.push(...shuffle(rng, candidates).slice(0, 5));
   }
-  if (spots.length !== 12) throw new Error('HIDDEN_SPOT_SPACE');
-  const effects = shuffle(rng, [...HIDDEN_EFFECTS, ...HIDDEN_EFFECTS]);
+  if (spots.length < 20) spots.push(...shuffle(rng, cells.filter((cell) => !spots.includes(cell))).slice(0, 20 - spots.length));
+  if (spots.length !== 20) throw new Error('HIDDEN_SPOT_SPACE');
+  const effects: HiddenEffect[] = shuffle(rng, [...HIDDEN_EFFECTS, ...HIDDEN_EFFECTS, ...HIDDEN_EFFECTS, 'swap', 'teleport'] as HiddenEffect[]);
   return spots.map((cell, i) => ({ cell, effect: effects[i], claimedBy: null }));
 }

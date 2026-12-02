@@ -99,7 +99,7 @@ const PUBLIC = ['code', 'title', 'phase', 'step', 'round', 'stateVersion', 'serv
   'events[].cell', 'events[].count', 'events[].effect', 'events[].rank', 'events[].target', 'oasisArrivals', 'endReason',
   'pendingHighlights[]', 'pendingHighlights[].team', 'pendingHighlights[].cell', 'pendingHighlights[].kind',
   'revealedSpots[]', 'revealedSpots[].cell', 'revealedSpots[].effect',
-  'visibleSpots[]',
+  'visibleSpots[]', 'puddles[]',
   'trapMap', 'trapMap[]', 'trapMap[].cell', 'trapMap[].owner', 'trapMap[].type', 'trapMap[].active',
   'reviewDisplay.mode', 'reviewDisplay.questionId', 'reviewQuestions[]', 'reviewQuestions[].id', 'reviewQuestions[].level', 'reviewQuestions[].text', 'reviewQuestions[].choices[]', 'reviewQuestions[].answer', 'reviewQuestions[].explanation'];
 const ALLOWED = {

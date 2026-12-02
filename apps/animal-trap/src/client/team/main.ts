@@ -108,6 +108,9 @@ let canvas: HTMLCanvasElement | null = null;
 let moments = new MomentPlayer();
 const ui = { selectedTrap: null as number | null, pick: null as number | null, zoom: false, focus: null as number | null, reconMode: false, reconTL: null as number | null, bonusMode: null as 'teleport' | 'trap' | null, bonusCell: null as number | null, busy: false };
 let resetKey = '';
+let phaseKey = '';
+let phaseNoticeTimer: number | undefined;
+const dismissedBonuses = new Set<string>();
 let dirty = true;
 let sessionNo = 0; // 세션이 바뀌면 이전 세션의 늦은 응답은 무시한다
 
@@ -123,7 +126,7 @@ async function send(cmd: Record<string, unknown>): Promise<unknown | null> {
   return r.data ?? true;
 }
 
-function resetUiAll() { Object.assign(ui, { selectedTrap: null, pick: null, zoom: false, focus: null, reconMode: false, reconTL: null, bonusMode: null, bonusCell: null, busy: false }); resetKey = ''; }
+function resetUiAll() { Object.assign(ui, { selectedTrap: null, pick: null, zoom: false, focus: null, reconMode: false, reconTL: null, bonusMode: null, bonusCell: null, busy: false }); resetKey = ''; phaseKey = ''; dismissedBonuses.clear(); clearTimeout(phaseNoticeTimer); }
 
 function start(c: Creds) {
   endSession();
@@ -136,7 +139,7 @@ function start(c: Creds) {
     <div class="chips" id="chips"></div>
     <div class="board-bar"><span class="muted" id="boardHint"></span><span class="pan" id="pan"></span><button class="zoom" id="zoom" hidden>🔍 확대</button></div>
     <div class="board-wrap"><canvas class="board" id="board" role="img" aria-label="게임판"></canvas></div>
-    <section id="panel" class="actions"></section><div id="wheelLayer"></div>`;
+    <section id="panel" class="actions"></section><div id="wheelLayer"></div><div id="phaseNotice" class="phase-notice" role="status" hidden></div><div id="urgentClock" class="urgent-clock" role="timer" hidden></div><div id="bonusDialog"></div>`;
   canvas = $('#board') as HTMLCanvasElement;
   canvas.addEventListener('click', onBoardClick);
   $('#zoom').onclick = () => { ui.zoom = !ui.zoom; ui.focus = null; render(); };
@@ -149,6 +152,8 @@ function start(c: Creds) {
       const key = [v.phase, v.round, v.step, v.me.controller, v.paused].join('|');
       if (key !== resetKey) { resetKey = key; ui.selectedTrap = null; ui.pick = null; ui.bonusMode = null; ui.bonusCell = null; if (!reconOpen(v)) ui.reconMode = false; }
       render();
+      const nextPhase = [v.phase, v.step, v.round].join(':');
+      if (nextPhase !== phaseKey) { phaseKey = nextPhase; showPhaseNotice(v); }
     },
     onStatus: (up) => { $('#banners').innerHTML = (up ? '' : '<div class="banner off" role="alert">연결이 끊겼어요. 다시 연결하는 중…</div>') + viewerBanner(); },
     onClosedForGood: (code) => { if (code === 4003) { $('#banners').innerHTML = '<div class="banner off" role="alert">이 판에 기기가 너무 많이 접속해 이 화면의 연결을 끊었어요. 새로 고치면 다시 연결돼요.</div>'; return; } forget(c.code); renderEntry('PIN이 바뀌었거나 입장 정보가 맞지 않아요. 선생님께 PIN을 다시 받아 주세요.'); }
@@ -187,6 +192,15 @@ function tickClock() {
   if (!view || !clock) return;
   const m = document.getElementById('mainClock'); if (m) m.textContent = mmss(clock.mainLeft());
   const p = document.getElementById('phaseClock'); const left = clock.phaseLeft(); if (p) p.textContent = left === null ? '' : mmss(left);
+  const urgent = document.getElementById('urgentClock');
+  if (urgent) { const show = !view.paused && left !== null && left > 0 && left <= 10_000; urgent.hidden = !show; if (show) urgent.textContent = `⏰ ${Math.ceil(left! / 1000)}초 남았어요`; }
+}
+
+function showPhaseNotice(v: TeamView) {
+  const box = document.getElementById('phaseNotice'); if (!box) return;
+  box.textContent = v.phase === 'RUNNING' ? `${v.round}라운드 · ${STEP_TEXT[v.step ?? ''] ?? ''}` : PHASE_TEXT[v.phase];
+  box.hidden = false; clearTimeout(phaseNoticeTimer);
+  phaseNoticeTimer = window.setTimeout(() => { box.hidden = true; }, 3200);
 }
 
 const myPos = (v: TeamView) => v.teams[v.me.team].pos;
@@ -199,7 +213,18 @@ const coord = (cell: number) => `세로 ${rowOf(cell) + 1}·가로 ${colOf(cell)
 
 function allowedTrapCells(v: TeamView): Set<number> {
   const own = ownCells(v);
-  return new Set([...Array(256).keys()].filter((c) => !OASIS.includes(c) && zoneOf(c) === -1 && !own.has(c) && !v.teams.some((team) => team.pos === c)));
+  return new Set([...Array(256).keys()].filter((c) => !OASIS.includes(c) && zoneOf(c) === -1 && !v.puddles.includes(c) && !own.has(c) && !v.teams.some((team) => team.pos === c)));
+}
+
+function moveCandidates(v: TeamView, pos: number): number[] {
+  const blocked = new Set(v.puddles);
+  if (!v.me.boostAvailable) return neighbors(pos).filter((cell) => !blocked.has(cell));
+  const found = new Set<number>([pos]), queue = [{cell:pos,steps:0}];
+  for (let i = 0; i < queue.length; i++) {
+    const {cell,steps} = queue[i]; if (steps === 3) continue;
+    for (const next of neighbors(cell)) if (!blocked.has(next) && !found.has(next)) { found.add(next); queue.push({cell:next,steps:steps+1}); }
+  }
+  found.delete(pos); return [...found];
 }
 
 function zoomWindow(v: TeamView): BoardModel['view'] | undefined {
@@ -214,16 +239,16 @@ function boardModel(v: TeamView): BoardModel {
   const pos = myPos(v);
   const m: BoardModel = {
     animals: v.teams.map((t) => ({ team: t.team, emoji: t.animal.emoji, pos: t.pos, highlight: t.team === v.me.team })),
-    zones: v.teams.map((t) => t.zone), myTeam: v.me.team, myTraps: v.me.traps, selectedTrap: ui.selectedTrap,
+    zones: v.teams.map((t) => t.zone), teamNames: v.teams.map((t) => t.teamName), puddles: v.puddles, myTeam: v.me.team, myTraps: v.me.traps, selectedTrap: ui.selectedTrap,
     visited: v.me.visited, recon: v.me.recon, trapMap: v.trapMap, revealedSpots: v.revealedSpots, visibleSpots: v.visibleSpots, effects: moments.effects(performance.now()),
     sensor: v.phase === 'RUNNING' && pos !== null ? { cell: pos, value: v.me.sensor } : null,
     view: zoomWindow(v)
   };
   if (setupOpen(v) && ui.selectedTrap !== null) m.allowedCells = allowedTrapCells(v);
   if (ui.bonusMode === 'trap') { m.allowedCells = allowedTrapCells(v); m.candidates = ui.bonusCell === null ? [] : [ui.bonusCell]; m.pick = ui.bonusCell; }
-  else if (ui.bonusMode === 'teleport') { m.candidates = ui.bonusCell === null ? [] : [ui.bonusCell]; m.pick = ui.bonusCell; }
+  else if (ui.bonusMode === 'teleport') { m.candidates = ui.bonusCell === null || v.puddles.includes(ui.bonusCell) ? [] : [ui.bonusCell]; m.pick = ui.bonusCell; }
   else if (canMove(v) && pos !== null) {
-    m.candidates = v.me.boostAvailable ? [...Array(256).keys()].filter((cell) => cell !== pos && Math.max(Math.abs(rowOf(cell) - rowOf(pos)), Math.abs(colOf(cell) - colOf(pos))) <= 3) : neighbors(pos);
+    m.candidates = moveCandidates(v, pos);
     m.pick = ui.pick;
   }
   if (ui.reconMode) m.reconPreview = ui.reconTL;
@@ -238,7 +263,7 @@ async function onBoardClick(e: MouseEvent) {
   if (ui.reconMode) { ui.reconTL = Math.max(0, Math.min(13, rowOf(cell) - 1)) * 16 + Math.max(0, Math.min(13, colOf(cell) - 1)); render(); return; }
   if (ui.bonusMode) {
     if (ui.bonusMode === 'trap' && !allowedTrapCells(v).has(cell)) return toast('출발 구역·오아시스·우리 덫이 있는 칸에는 설치할 수 없어요.');
-    if (ui.bonusMode === 'teleport' && cell === myPos(v)) return toast('현재 칸과 다른 칸을 골라 주세요.');
+    if (ui.bonusMode === 'teleport' && (cell === myPos(v) || v.puddles.includes(cell))) return toast('현재 칸이나 웅덩이로는 이동할 수 없어요.');
     ui.bonusCell = cell; render(); return;
   }
   if (setupOpen(v)) {
@@ -288,7 +313,27 @@ function render() {
   canvas.setAttribute('aria-label', `게임판. 우리 위치 ${myPos(v) === null ? '없음' : coord(myPos(v) as number)}`);
   $('#panel').innerHTML = panel(v);
   bindPanel(v);
+  renderBonusDialog(v);
   tickClock();
+}
+
+function renderBonusDialog(v: TeamView) {
+  const root = document.getElementById('bonusDialog'); if (!root) return;
+  const event = v.phase === 'RUNNING' && v.step === 'ROUND_SUMMARY' ? v.events.find((item) => item.type === 'hidden' && item.team === v.me.team && !dismissedBonuses.has(`${v.round}:${item.cell}:${item.effect}`)) : undefined;
+  if (!event || event.type !== 'hidden') { root.innerHTML = ''; return; }
+  const key = `${v.round}:${event.cell}:${event.effect}`;
+  const choice = ['swap', 'drain', 'trap'].includes(event.effect);
+  const targets = v.teams.filter((team) => team.team !== v.me.team).map((team) => `<option value="${team.team}">${esc(team.teamName)} · ${team.score}점</option>`).join('');
+  const detail = event.effect === 'teleport' ? '다음 라운드 이동 때 원하는 칸으로 이동할 수 있어요.' : event.effect === 'stride' ? '다음 라운드에 최대 3칸 이동할 수 있어요.' : event.effect === 'gain' ? '+8점이 바로 적용됐어요.' : '이번 결과 화면이 끝나기 전에 사용하세요.';
+  root.innerHTML = `<div class="bonus-backdrop" role="dialog" aria-modal="true" aria-label="히든 스팟 보상"><div class="bonus-card"><span class="bonus-spark">✦</span><h2>히든 스팟 발견!</h2><p class="bonus-name">${esc(hiddenName(event.effect))}</p><p>${esc(detail)}</p>${choice && event.effect !== 'trap' ? `<label>대상 팀 <select id="bonusTarget">${targets}</select></label>` : ''}<div class="bonus-actions">${choice && v.me.controller ? '<button class="btn" id="bonusUseNow">지금 사용</button>' : ''}<button class="btn ghost" id="bonusLater">${choice ? '이번엔 사용 안 함' : '확인'}</button></div></div></div>`;
+  const dismiss = () => { dismissedBonuses.add(key); root.innerHTML = ''; };
+  root.querySelector<HTMLButtonElement>('#bonusLater')!.onclick = dismiss;
+  const use = root.querySelector<HTMLButtonElement>('#bonusUseNow');
+  if (use) use.onclick = async () => {
+    if (event.effect === 'trap') { dismiss(); ui.bonusMode = 'trap'; ui.bonusCell = null; render(); document.getElementById('panel')?.scrollIntoView({behavior:'smooth'}); return; }
+    const target = Number(root.querySelector<HTMLSelectElement>('#bonusTarget')?.value);
+    dismiss(); await send({type:event.effect === 'swap' ? 'swapScores' : 'drainScore',target});
+  };
 }
 
 function sensorCard(v: TeamView) {
@@ -320,7 +365,7 @@ function movePad(v: TeamView): string {
   return `<div class="pad" role="group" aria-label="이동 방향">${DIRS.map(([dr, dc, a, label]) => {
     if (!dr && !dc) return `<div class="me" aria-hidden="true">${v.teams[v.me.team].animal.emoji}</div>`;
     const r = rowOf(pos) + dr, c = colOf(pos) + dc, ok = r >= 0 && r < 16 && c >= 0 && c < 16, cell = r * 16 + c;
-    return `<button data-dir="${ok ? cell : ''}" aria-label="${label}으로" aria-pressed="${ui.pick === cell}" ${ok && canMove(v) ? '' : 'disabled'}>${a}</button>`;
+    return `<button data-dir="${ok ? cell : ''}" aria-label="${label}으로" aria-pressed="${ui.pick === cell}" ${ok && canMove(v) && !v.puddles.includes(cell) ? '' : 'disabled'}>${a}</button>`;
   }).join('')}</div>`;
 }
 
@@ -499,7 +544,7 @@ function bindPanel(v: TeamView) {
     if (!view || ui.bonusCell === null || !ui.bonusMode) return;
     const mode = ui.bonusMode, to = ui.bonusCell;
     if (mode === 'trap' && !allowedTrapCells(view).has(to)) return toast('그 칸에는 덫을 놓을 수 없어요.');
-    if (mode === 'teleport' && (!canMove(view) || to === myPos(view))) return toast('순간이동할 수 없는 칸이에요.');
+    if (mode === 'teleport' && (!canMove(view) || to === myPos(view) || view.puddles.includes(to))) return toast('순간이동할 수 없는 칸이에요.');
     if (await send(mode === 'trap' ? { type: 'placeTrap', to } : { type: 'teleport', round: view.round, to })) { ui.bonusMode = null; ui.bonusCell = null; render(); }
   });
   document.querySelectorAll<HTMLButtonElement>('[data-dir]').forEach((b) => (b.onclick = () => { if (b.dataset.dir) { ui.pick = Number(b.dataset.dir); render(); } }));

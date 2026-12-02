@@ -50,6 +50,7 @@ export interface Committed {
   /** 서버 전용 확정 문항 기록(복습·감사용). 어떤 학생·TV 뷰에도 그대로 내보내지 않는다 */
   quizLog: QuizRecord[];
   hiddenSpots?: HiddenSpot[]; // 예전 판에는 없음. 미발견 위치는 뷰에 내보내지 않는다
+  puddles?: Cell[]; // 예전 판에는 없음. 통과할 수 없는 공개 지형
 }
 
 export interface QuizRecord {

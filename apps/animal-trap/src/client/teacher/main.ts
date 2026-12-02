@@ -221,7 +221,7 @@ function tickClock() {
 }
 
 function boardModel(v: TeacherView): BoardModel {
-  return { animals: v.teams.map((t) => ({ team: t.team, emoji: t.animal.emoji, pos: t.pos })), zones: v.teams.map((t) => t.zone),
+  return { animals: v.teams.map((t) => ({ team: t.team, emoji: t.animal.emoji, pos: t.pos })), zones: v.teams.map((t) => t.zone), teamNames: v.teams.map((t) => t.teamName), puddles: v.puddles,
     trapMap: v.final ? v.final.traps : null, revealedSpots: v.revealedSpots, visibleSpots: v.visibleSpots, effects: moments.effects(performance.now()) };
 }
 

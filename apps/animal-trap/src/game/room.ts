@@ -16,6 +16,7 @@ import { elapsed, mainEndsAt, mainRemaining, newClock, pause, resume, setPhase, 
 import { LEVELS, pickQuestion, type BankQuestion } from './questions.ts';
 import { makeRng, shuffle } from './rng.ts';
 import { HIDDEN_DRAIN, placeHiddenSpots } from './hidden.ts';
+import { placePuddles } from './puddles.ts';
 import { applyRecon, isBound, land, resolve, validMove } from './rules.ts';
 import { autoPlace, canPlace, drawZones, moveTrap, newGame, swapTraps, validPlacement } from './setup.ts';
 import type { Committed, Pending, RoundEvent, Trap } from './types.ts';
@@ -25,7 +26,7 @@ export type RoundStep = 'MOVE_OPEN' | 'QUESTION_OPEN' | 'ROUND_SUMMARY';
 
 export interface RoomConfig { durationMs: number; moveMs: number; quizMs: number; setupMs: number; autoNext: boolean; teamCount?: number }
 export const SUMMARY_AUTO_MS = 5000;
-const HIDDEN_CHOICE_SUMMARY_MS = 20000;
+const HIDDEN_CHOICE_SUMMARY_MS = 30000;
 export const CONFIG_RANGE = {
   durationMs: [60_000, 60 * 60_000], moveMs: [10_000, 60_000], quizMs: [20_000, 120_000], setupMs: [60_000, 300_000]
 } as const;
@@ -297,7 +298,7 @@ function apply(c: Ctx, actor: Actor, cmd: Command): CmdResult {
         if (s.phase !== 'READY' || !s.zones || !s.setupTraps) return fail('BAD_PHASE');
         if (!validPlacement(s.setupTraps, s.zones)) return fail('BAD_PLACEMENT');
         s.committed = newGame(() => 0, s.zones, s.setupTraps);
-        { const rng = makeRng(s.rngState); s.committed.hiddenSpots = placeHiddenSpots(rng, s.setupTraps); s.rngState = rng.state(); }
+        { const rng = makeRng(s.rngState); s.committed.puddles = placePuddles(rng, s.setupTraps, s.zones); s.committed.hiddenSpots = placeHiddenSpots(rng, s.setupTraps, s.committed.puddles); s.rngState = rng.state(); }
         s.phase = 'RUNNING'; s.clock = startMain(s.clock, c.now); openMove(c); return OK;
       case 'next':
         if (s.phase !== 'RUNNING' || s.step !== 'ROUND_SUMMARY' || s.committed?.round !== cmd.round) return fail('STALE');
@@ -399,7 +400,7 @@ function apply(c: Ctx, actor: Actor, cmd: Command): CmdResult {
       if (index < 0) return fail('NO_BONUS');
       let event: RoundEvent;
       if (cmd.type === 'placeTrap') {
-        if (!isCell(cmd.to) || !canPlace(own.zone, cmd.to) || s.committed.traps.some((trap) => trap.active && trap.owner === team && trap.cell === cmd.to) || s.committed.teams.some((t) => t.pos === cmd.to)) return fail('BAD_CELL');
+        if (!isCell(cmd.to) || !canPlace(own.zone, cmd.to) || s.committed.puddles?.includes(cmd.to) || s.committed.traps.some((trap) => trap.active && trap.owner === team && trap.cell === cmd.to) || s.committed.teams.some((t) => t.pos === cmd.to)) return fail('BAD_CELL');
         const id = Math.max(-1, ...s.committed.traps.map((trap) => trap.id)) + 1;
         s.committed.traps.push({ id, owner: team, cell: cmd.to, type: 'normal', active: true });
         event = { type: 'bonusUsed', team, effect: 'trap' };
