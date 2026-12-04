@@ -112,6 +112,7 @@ document.addEventListener('pointerdown', () => sounds.arm(), { once: true });
 const ui = { selectedTrap: null as number | null, pick: null as number | null, zoom: false, focus: null as number | null, reconMode: false, reconTL: null as number | null, bonusMode: null as 'teleport' | 'trap' | null, bonusCell: null as number | null, busy: false };
 let resetKey = '';
 let phaseKey = '';
+let lastSpotCount = 0;
 let phaseNoticeTimer: number | undefined;
 const dismissedBonuses = new Set<string>();
 let dirty = true;
@@ -158,8 +159,11 @@ function start(c: Creds) {
       const nextPhase = [v.phase, v.step, v.round].join(':');
       const phaseChanged = nextPhase !== phaseKey, hadPhase = !!phaseKey;
       if (phaseChanged) { phaseKey = nextPhase; showPhaseNotice(v); }
+      const supplyCount = lastSpotCount >= 20 && v.visibleSpots.length > lastSpotCount ? v.visibleSpots.length - lastSpotCount : 0;
+      lastSpotCount = v.visibleSpots.length;
+      if (supplyCount) { showSupplyNotice(supplyCount); sounds.play('hidden'); }
       const mine = fresh.filter((moment) => moment.team === v.me.team || moment.targetTeam === v.me.team);
-      if (mine.length) sounds.playMoments(mine); else if (phaseChanged && hadPhase) sounds.play('phase');
+      if (mine.length) sounds.playMoments(mine); else if (phaseChanged && hadPhase && !supplyCount) sounds.play('phase');
     },
     onStatus: (up) => { $('#banners').innerHTML = (up ? '' : '<div class="banner off" role="alert">연결이 끊겼어요. 다시 연결하는 중…</div>') + viewerBanner(); },
     onClosedForGood: (code) => { if (code === 4003) { $('#banners').innerHTML = '<div class="banner off" role="alert">이 판에 기기가 너무 많이 접속해 이 화면의 연결을 끊었어요. 새로 고치면 다시 연결돼요.</div>'; return; } forget(c.code); renderEntry('PIN이 바뀌었거나 입장 정보가 맞지 않아요. 선생님께 PIN을 다시 받아 주세요.'); }
@@ -207,6 +211,13 @@ function showPhaseNotice(v: TeamView) {
   box.textContent = v.phase === 'RUNNING' ? `${v.round}라운드 · ${STEP_TEXT[v.step ?? ''] ?? ''}` : PHASE_TEXT[v.phase];
   box.hidden = false; clearTimeout(phaseNoticeTimer);
   phaseNoticeTimer = window.setTimeout(() => { box.hidden = true; }, 3200);
+}
+
+function showSupplyNotice(count: number) {
+  const box = document.getElementById('phaseNotice'); if (!box) return;
+  box.textContent = `🎁 보급품 도착! 히든 스팟 ${count}곳 추가`;
+  box.hidden = false; clearTimeout(phaseNoticeTimer);
+  phaseNoticeTimer = window.setTimeout(() => { box.hidden = true; }, 5000);
 }
 
 const myPos = (v: TeamView) => v.teams[v.me.team].pos;

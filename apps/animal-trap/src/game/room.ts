@@ -15,7 +15,7 @@ import { TEAMS, isCell } from './board.ts';
 import { elapsed, mainEndsAt, mainRemaining, newClock, pause, resume, setPhase, startMain, stopMain, type Clock } from './clock.ts';
 import { LEVELS, pickQuestion, type BankQuestion } from './questions.ts';
 import { makeRng, shuffle } from './rng.ts';
-import { HIDDEN_DRAIN, placeHiddenSpots } from './hidden.ts';
+import { HIDDEN_DRAIN, placeHiddenSpots, placeSupplySpots } from './hidden.ts';
 import { placePuddles } from './puddles.ts';
 import { applyRecon, isBound, land, resolve, validMove } from './rules.ts';
 import { autoPlace, canPlace, drawZones, moveTrap, newGame, swapTraps, validPlacement } from './setup.ts';
@@ -61,6 +61,7 @@ export interface RoomState {
   setupTraps: Trap[] | null;
   confirmed: boolean[];
   committed: Committed | null;
+  supplyDelivered?: boolean;
   pending: Pending | null;
   moves: (Cell | null)[];
   teleportMoves?: boolean[];          // 기존 판에는 없음
@@ -147,7 +148,7 @@ export function createRoom(input: { code: string; title: string; setName: string
     phase: 'LOBBY', step: null, stateVersion: 1, rngState: input.seed >>> 0,
     teamNames: teamNames.map((name) => name.trim()),
     animalByTeam: input.teamNames ? Array(count).fill(null) : Array.from({ length: count }, (_, i) => i),
-    zones: null, setupTraps: null, confirmed: Array(count).fill(false), committed: null, pending: null,
+    zones: null, setupTraps: null, confirmed: Array(count).fill(false), committed: null, supplyDelivered: false, pending: null,
     moves: Array(count).fill(null), teleportMoves: Array(count).fill(false), answers: Array(count).fill(null), spins: Array(count).fill(null), spinDeclined: Array(count).fill(false), clock: newClock(input.config.durationMs),
     finishAfterRound: false, endReason: null, lastEvents: [], eventSeq: 0, cancelled: [], processed: {}, creds: input.creds,
     review: { revealed: [], trapsRevealed: false, display: 'ranking', focus: null }
@@ -239,6 +240,14 @@ function tick(c: Ctx) {
     if (s.phase === 'TRAP_SETUP' && phaseDue) { finishSetup(c); continue; }
     if (s.phase !== 'RUNNING') return;
     const mainDue = mainRemaining(k, c.now) <= 0;
+    if (!mainDue && !s.supplyDelivered && s.committed && elapsed(k, c.now) >= k.durationMs / 2) {
+      const rng = makeRng(s.rngState);
+      const occupied = [...s.committed.teams.map((team) => team.pos), ...s.moves.filter((cell): cell is Cell => cell !== null), ...(s.pending?.landings.map((landing) => landing.to) ?? [])];
+      const supply = placeSupplySpots(rng, s.committed.traps, s.committed.puddles ?? [], s.committed.hiddenSpots ?? [], occupied);
+      s.committed.hiddenSpots = [...(s.committed.hiddenSpots ?? []), ...supply];
+      s.rngState = rng.state();
+      s.supplyDelivered = true;
+    }
     if (s.step === 'MOVE_OPEN') {
       if (mainDue) { finish(c, 'time'); return; }      // MOVE_OPEN 중 만료 → 그 라운드 폐기
       if (phaseDue) { lockMoves(c); continue; }
@@ -474,6 +483,9 @@ export function nextAlarm(s: RoomState): number | null {
   const at: number[] = [];
   if ((s.phase === 'TRAP_SETUP' || s.phase === 'RUNNING') && s.clock.phaseEndsAt !== null) at.push(s.clock.phaseEndsAt);
   if (s.phase === 'RUNNING' && !s.finishAfterRound) { const m = mainEndsAt(s.clock); if (m !== null) at.push(m); }
+  if (s.phase === 'RUNNING' && !s.finishAfterRound && !s.supplyDelivered && s.clock.runningSince !== null && s.clock.activeElapsedMs < s.clock.durationMs) {
+    at.push(s.clock.runningSince + Math.max(0, s.clock.durationMs / 2 - s.clock.activeElapsedMs));
+  }
   return at.length ? Math.min(...at) : null;
 }
 

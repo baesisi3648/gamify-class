@@ -12,6 +12,16 @@ export interface HiddenSpot { cell: Cell; effect: HiddenEffect; claimedBy: numbe
 export const HIDDEN_GAIN = 8;
 export const HIDDEN_DRAIN = -10;
 
+/** Add six safe spots when the game reaches its midpoint. */
+export function placeSupplySpots(rng: () => number, traps: readonly Trap[], puddles: readonly Cell[], existing: readonly HiddenSpot[], occupied: readonly Cell[]): HiddenSpot[] {
+  const blocked = new Set([...traps.map((trap) => trap.cell), ...puddles, ...existing.map((spot) => spot.cell), ...occupied]);
+  const protectedCells = [...OASIS, ...ZONES.flat()];
+  const cells = shuffle(rng, [...Array(CELLS).keys()].filter((cell) => !blocked.has(cell) && protectedCells.every((safe) =>
+    Math.max(Math.abs(rowOf(cell) - rowOf(safe)), Math.abs(colOf(cell) - colOf(safe))) > 1)));
+  const effects = shuffle(rng, [...HIDDEN_EFFECTS]);
+  return cells.slice(0, 6).map((cell, i) => ({ cell, effect: effects[i], claimedBy: null }));
+}
+
 export function placeHiddenSpots(rng: () => number, traps: readonly Trap[], puddles: readonly Cell[] = []): HiddenSpot[] {
   const blocked = new Set([...traps.map((trap) => trap.cell), ...puddles]);
   const protectedCells = [...OASIS, ...ZONES.flat()];

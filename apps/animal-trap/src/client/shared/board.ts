@@ -139,10 +139,10 @@ export function draw(canvas: HTMLCanvasElement, m: BoardModel, t = performance.n
   }
   // 위치는 모두 공개하고, 밟기 전까지 보상의 종류는 숨긴다.
   const claimed = new Set((m.revealedSpots ?? []).map((spot) => spot.cell));
-  for (const cell of m.visibleSpots ?? []) if (visible(cell)) {
+  for (const [index, cell] of (m.visibleSpots ?? []).entries()) if (visible(cell)) {
     const [x, y] = xy(cell), found = claimed.has(cell);
     const alpha = found ? .45 : .48 + .42 * pulse;
-    g.fillStyle = `rgba(82,39,134,${alpha})`; g.beginPath(); g.roundRect(x + cs * .1, y + cs * .1, cs * .8, cs * .8, cs * .2); g.fill();
+    g.fillStyle = index >= 20 ? `rgba(165,100,18,${alpha})` : `rgba(82,39,134,${alpha})`; g.beginPath(); g.roundRect(x + cs * .1, y + cs * .1, cs * .8, cs * .8, cs * .2); g.fill();
     g.strokeStyle = found ? '#d1bfdc' : '#ffe890'; g.lineWidth = Math.max(1.5, cs * .06); g.stroke();
     g.fillStyle = found ? '#ded3e5' : '#fff4bc'; g.font = `bold ${cs * .59}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(found ? '✓' : '✦', x + cs / 2, y + cs / 2);
   }

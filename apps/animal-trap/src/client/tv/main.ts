@@ -38,6 +38,7 @@ let noticeTimer: number | undefined;
 let momentTimer: number | undefined;
 let phaseNoticeTimer: number | undefined;
 let lastPhaseKey = '';
+let lastSpotCount = 0;
 let hostPanel: 'qr' | 'review' | 'teacherQr' | null = null;
 let hostSnapshot: TeacherView | null = null;
 let teacherQrVisibleUntil = 0;
@@ -222,6 +223,13 @@ function showPhaseNotice(v: TvView) {
   phaseNoticeTimer = window.setTimeout(() => { box.hidden = true; }, 3500);
 }
 
+function showSupplyNotice(count: number) {
+  const box = document.getElementById('phaseNotice'); if (!box) return;
+  box.textContent = `🎁 보급품 도착! 히든 스팟 ${count}곳 추가`;
+  box.hidden = false; clearTimeout(phaseNoticeTimer);
+  phaseNoticeTimer = window.setTimeout(() => { box.hidden = true; }, 5000);
+}
+
 function showMoments(fresh: Moment[]) {
   const root = document.getElementById('impact'); if (!root || !fresh.length) return;
   const visible = fresh.slice(0, 4);
@@ -332,7 +340,7 @@ else {
   live<TvView>({
     code: cred.code,
     hello: () => ({ role: 'tv', key: cred.key }),
-    onState: (v) => { const fresh = moments.update(v, performance.now()); const nextPhase = [v.phase,v.step,v.round].join(':'); const phaseChanged = nextPhase !== lastPhaseKey, hadPhase = !!lastPhaseKey; view = v; clock = Countdown.of(v); render(); if (phaseChanged) { lastPhaseKey = nextPhase; showPhaseNotice(v); } showMoments(fresh); if (fresh.length) sounds.playMoments(fresh); else if (phaseChanged && hadPhase) sounds.play('phase'); if (hostPanel) void refreshHostPanel(); },
+    onState: (v) => { const fresh = moments.update(v, performance.now()); const nextPhase = [v.phase,v.step,v.round].join(':'); const phaseChanged = nextPhase !== lastPhaseKey, hadPhase = !!lastPhaseKey; const supplyCount = lastSpotCount >= 20 && v.visibleSpots.length > lastSpotCount ? v.visibleSpots.length - lastSpotCount : 0; lastSpotCount = v.visibleSpots.length; view = v; clock = Countdown.of(v); render(); if (phaseChanged) { lastPhaseKey = nextPhase; showPhaseNotice(v); } if (supplyCount) { showSupplyNotice(supplyCount); sounds.play('hidden'); } showMoments(fresh); if (fresh.length) sounds.playMoments(fresh); else if (phaseChanged && hadPhase && !supplyCount) sounds.play('phase'); if (hostPanel) void refreshHostPanel(); },
     onStatus: (up) => { $('#banners').innerHTML = up ? '' : '<div class="banner off">연결이 끊겼어요. 다시 연결하는 중…</div>'; },
     onClosedForGood: (code) => { if (code === 4003) { waitScreen('같은 판의 TV 화면이 너무 많이 열려 이 화면의 연결을 끊었어요. 새로 고치면 다시 연결돼요.'); return; } stopAll(); try { sessionStorage.removeItem(SS); } catch { /* */ } view = null; waitScreen('TV 열쇠가 바뀌었어요. 교사 화면에서 ‘TV 화면 열기’를 다시 눌러 주세요.'); }
   });

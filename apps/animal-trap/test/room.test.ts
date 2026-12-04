@@ -355,7 +355,7 @@ test('D13: 이동 단계 중 메인 타이머 만료 → 그 라운드 폐기 �
   const sim = new Sim({ durationMs: 60_000, moveMs: 60_000 }).start();
   const before = JSON.stringify(sim.s.committed);
   sim.do(team(0), { type: 'move', round: sim.r(), to: sim.safeNeighbor(0) });
-  assert.equal(nextAlarm(sim.s), sim.now + 60_000, '메인 만료와 이동 마감이 같은 시각');
+  assert.equal(nextAlarm(sim.s), sim.now + 30_000, '중간 보급 알람이 메인 만료보다 먼저 예약된다');
   sim.at(60_000);
   assert.deepEqual([sim.s.phase, sim.s.endReason], ['FINISHED', 'time']);
   assert.equal(JSON.stringify(sim.s.committed), before, '같은 시각이면 메인 만료가 먼저 → 이동 반영 없음');
@@ -575,4 +575,31 @@ test('복습 화면 선택: 덫 지도·문항·순위를 교사가 고르고, �
   assert.equal(sim.s.review.display, 'question');
   sim.ok(T, { type: 'showRanking' });
   assert.equal(sim.s.review.display, 'ranking');
+});
+
+test('midgame supply adds six safe spots once and respects the paused clock', () => {
+  for (const teamCount of [4, 6, 8]) for (const seed of [7, 19, 42]) {
+    const sim = new Sim({ teamCount, durationMs: 120_000, moveMs: 60_000 }, seed).start();
+    const original = sim.s.committed!.hiddenSpots!.map((spot) => spot.cell);
+    sim.at(59_999);
+    assert.equal(sim.s.committed!.hiddenSpots!.length, 20);
+    sim.ok(T, { type: 'pause' });
+    sim.at(60_000);
+    assert.equal(sim.s.committed!.hiddenSpots!.length, 20);
+    sim.ok(T, { type: 'resume' });
+    assert.equal(nextAlarm(sim.s), sim.now + 1);
+    sim.at(1);
+    const spots = sim.s.committed!.hiddenSpots!;
+    assert.equal(spots.length, 26, `${teamCount} teams, seed ${seed}`);
+    assert.deepEqual(spots.slice(0, 20).map((spot) => spot.cell), original);
+    assert.equal(new Set(spots.map((spot) => spot.cell)).size, 26);
+    const occupied = sim.s.committed!.teams.map((team) => team.pos);
+    for (const spot of spots.slice(20)) {
+      assert.equal(occupied.includes(spot.cell), false);
+      assert.equal(sim.s.committed!.puddles!.includes(spot.cell), false);
+      assert.equal(sim.s.committed!.traps.some((trap) => trap.cell === spot.cell), false);
+    }
+    sim.at(1);
+    assert.equal(sim.s.committed!.hiddenSpots!.length, 26);
+  }
 });
