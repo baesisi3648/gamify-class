@@ -372,8 +372,8 @@ async function ensureReportPhoto(reportId, force=false) {
 function renderReportPhotoPanel(report, writable, error='') {
   const panel=$('#report-photo-panel');if(!panel)return;
   const photo=state.reportPhotos.get(report.id);
-  panel.innerHTML='<div class="report-photo-copy"><p class="eyebrow">OPTIONAL IMAGE</p><h2 id="report-photo-title">효소 관련 사진 <small>선택</small></h2><p>탐구와 관련된 사진이 있다면 1장을 덧붙일 수 있습니다. 사진은 Google Sheets나 공개 아카이브로 전송되지 않고, 로그인한 학생 본인과 담당 교사만 이 사이트에서 볼 수 있습니다.</p></div>'+
-    '<div class="report-photo-preview">'+(photo?.url?'<img src="'+esc(photo.url)+'" alt="현재 등록된 효소 관련 사진">':'<span>'+(error?esc(error):(photo?'등록된 사진이 없습니다.':'사진 확인 중…'))+'</span>')+'</div>'+
+  panel.innerHTML='<div class="report-photo-copy"><p class="eyebrow">OPTIONAL IMAGE</p><h2 id="report-photo-title">탐구 관련 사진 <small>선택</small></h2><p>탐구와 관련된 사진이 있다면 1장을 덧붙일 수 있습니다. 사진은 Google Sheets나 공개 아카이브로 전송되지 않고, 로그인한 학생 본인과 담당 교사만 이 사이트에서 볼 수 있습니다.</p></div>'+
+    '<div class="report-photo-preview">'+(photo?.url?'<img src="'+esc(photo.url)+'" alt="현재 등록된 탐구 관련 사진">':'<span>'+(error?esc(error):(photo?'등록된 사진이 없습니다.':'사진 확인 중…'))+'</span>')+'</div>'+
     (writable?'<div class="report-photo-controls"><label>사진 고르기<input id="report-photo-file" type="file" accept="image/jpeg,image/png,image/webp"></label><div class="actions"><button type="button" data-action="upload-report-photo" class="primary">'+(photo?.url?'사진 교체':'사진 등록')+'</button>'+(photo?.url?'<button type="button" data-action="delete-report-photo" class="ghost">사진 삭제</button>':'')+'</div><p id="report-photo-file-state" class="hint">JPG · PNG · WebP / 최대 5MB / 선택 사항</p></div>':'<p class="hint">제출된 보고서의 사진은 수정할 수 없습니다.</p>');
 }
 document.addEventListener('change',(event)=>{

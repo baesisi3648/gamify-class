@@ -24,6 +24,6 @@ export function reportDocumentHTML(report, student = {}, group = {}, options = {
     '<header class="report-document-head"><p class="report-kicker">LIFE SCIENCE · RESEARCH REPORT</p><h1>' + escapeHTML(reportTitle(report)) + '</h1><p class="report-subtitle">' + escapeHTML(subtitle) + '</p></header>' +
     '<table class="report-identity"><tbody><tr><th>학교</th><td>' + escapeHTML(group.school || '—') + '</td><th>학번</th><td>' + escapeHTML(identity) + '</td></tr><tr><th>이름</th><td>' + escapeHTML(student.name || '—') + '</td><th>작성일</th><td>' + escapeHTML(koreanDate(report.submittedAt || report.updatedAt || report.createdAt)) + '</td></tr></tbody></table>' +
     (report.fields || []).filter((field) => field.id !== 'topic').map((field, index) => '<section class="report-part"><h2><span>' + String(index + 1).padStart(2,'0') + '</span>' + escapeHTML(field.title) + '</h2>' + answer(field) + '</section>').join('') +
-    (options.photoUrl ? '<figure class="report-photo"><figcaption>효소 관련 사진 <span>선택 첨부</span></figcaption><img src="' + escapeHTML(options.photoUrl) + '" alt="학생이 선택하여 첨부한 효소 관련 사진"></figure>' : '') +
+    (options.photoUrl ? '<figure class="report-photo"><figcaption>탐구 관련 사진 <span>선택 첨부</span></figcaption><img src="' + escapeHTML(options.photoUrl) + '" alt="학생이 선택하여 첨부한 탐구 관련 사진"></figure>' : '') +
     '<footer class="report-document-foot">생명과학 탐구 연구소 · ' + escapeHTML(group.title || '탐구 보고서') + '</footer></article>';
 }
